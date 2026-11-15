@@ -26,6 +26,9 @@ setup() {
 }
 
 teardown() {
+    # a test that points MY_GIT_DIR at a fixture tree restores it here, even when
+    # an assertion aborted it
+    if [ -n "${SAVED_MY_GIT_DIR:-}" ]; then MY_GIT_DIR="$SAVED_MY_GIT_DIR"; unset SAVED_MY_GIT_DIR; fi
     # the _tmp_file/_tmp_dir tests let the library create its /tmp/<script> directory
     rm -rf "/tmp/eca_tmp_file_probe" "/tmp/eca_tmp_file_nodir" "/tmp/eca_tmp_file_notouch" \
            "/tmp/eca_tmp_dir_probe" "/tmp/eca_tmp_dir_nodir" "/tmp/-bash"
@@ -144,6 +147,102 @@ teardown() {
 @test "_get_installed_libs" {
   run _get_installed_libs
   [[ "$output" == *"shell"* ]]
+}
+
+@test "_get_installed_libs => lists a library of the code layout" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib/code"
+  touch "$__root/fakelib/code/lib_fakelib.sh"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _get_installed_libs
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  [[ "$output" == *"fakelib"* ]]
+}
+
+@test "_lib_file => the code layout wins over the root one" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib/code"
+  touch "$__root/fakelib/lib_fakelib.sh" "$__root/fakelib/code/lib_fakelib.sh"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _lib_file fakelib
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  assert_output "$__root/fakelib/code/lib_fakelib.sh"
+}
+
+@test "_lib_file => falls back to the root layout" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib"
+  touch "$__root/fakelib/lib_fakelib.sh"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _lib_file fakelib
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  assert_output "$__root/fakelib/lib_fakelib.sh"
+}
+
+@test "_lib_file => empty" {
+  run _lib_file
+  assert_failure
+}
+
+@test "_lib_bats_file => the code layout wins over the root one" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib/code/bats" "$__root/fakelib/bats"
+  touch "$__root/fakelib/bats/tests.bats" "$__root/fakelib/code/bats/tests.bats"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _lib_bats_file fakelib
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  assert_output "$__root/fakelib/code/bats/tests.bats"
+}
+
+@test "_lib_bats_file => falls back to the root layout" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib/bats"
+  touch "$__root/fakelib/bats/tests.bats"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _lib_bats_file fakelib
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  assert_output "$__root/fakelib/bats/tests.bats"
+}
+
+@test "_lib_bats_file => empty" {
+  run _lib_bats_file
+  assert_failure
+}
+
+@test "_load_lib => sources the code layout" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/thelib/code"
+  printf '%s\n' 'echo "loaded-thelib"' > "$__root/thelib/code/lib_thelib.sh"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  run _load_lib thelib
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  assert_success
+  assert_output --partial 'loaded-thelib'
+}
+
+@test "_usage => lists the commands of a code layout library" {
+  local __root="$BATS_TEST_TMPDIR/git"
+  mkdir -p "$__root/fakelib/code"
+  printf '%s\n' '# usage: fakelib_hello' 'echo "hi"' > "$__root/fakelib/code/lib_fakelib.sh"
+  SAVED_MY_GIT_DIR="$MY_GIT_DIR"
+  MY_GIT_DIR="$__root"
+  LIB=fakelib
+  run _usage
+  MY_GIT_DIR="$SAVED_MY_GIT_DIR"
+  unset LIB
+  assert_success
+  assert_output --partial '--lib fakelib hello'
 }
 
 ####################################################################################################

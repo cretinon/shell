@@ -850,7 +850,7 @@ _getopt_long () {
     local __result
 
     __result=$(for __lib in $(_get_installed_libs); do
-                   $GREP "^# usage" "$MY_GIT_DIR"/"$__lib"/lib_"$__lib".sh | cut -d: -f2-99 | cut -d_ -f2-99 \
+                   $GREP "^# usage" "$(_lib_file "$__lib")" | cut -d: -f2-99 | cut -d_ -f2-99 \
                        | sed -e "s/(\$1)//" | sed -e "s/(\$2)//" | sed -e "s/(\$3)//" \
                        | sed -e "s/(\$4)//" | sed -e "s/(\$5)//" | sed -e "s/(\$6)//" |\
                        while read -r __line; do
@@ -876,12 +876,17 @@ _getopt_long () {
 # example: `_usage`
 # example: `_usage` with `$LIB` set (e.g. via `./my_warp.sh --lib shell -h`)
 # return: `0` — usage displayed
-# return: `1` — `$LIB` is set but `$MY_GIT_DIR/$LIB/lib_$LIB.sh` does not exist (`No such LIB`)
+# return: `1` — `$LIB` is set but the file of the library does not exist (`No such LIB`)
 _usage () {
     _func_start "$@"
 
+    local __lib_file
+
     # Check argv
-    if _exist "$LIB" && ! _fileexist "$MY_GIT_DIR/$LIB/lib_$LIB.sh" ; then _error "No such LIB:$LIB\n\nTry '$CUR_NAME -h' for more informations\n"; _func_end "1" ; return 1 ; fi
+    if _exist "$LIB"; then
+        __lib_file=$(_lib_file "$LIB")
+        if ! _fileexist "$__lib_file" ; then _error "No such LIB:$LIB\n\nTry '$CUR_NAME -h' for more informations\n"; _func_end "1" ; return 1 ; fi
+    fi
 
     local __line
 
@@ -889,7 +894,7 @@ _usage () {
         if _func_exist "_usage_$LIB"; then
             _usage_"$LIB"
         fi
-        $GREP "^# usage" "$MY_GIT_DIR/$LIB/lib_$LIB.sh" | cut -d_ -f2-99 \
+        $GREP "^# usage" "$__lib_file" | cut -d_ -f2-99 \
             | sed -e "s/(\$1)//" | sed -e "s/(\$2)//" | sed -e "s/(\$3)//" | sed -e "s/(\$4)//" \
             | sed -e "s/(\$5)//" | sed -e "s/(\$6)//" | sed -e "s/(\$7)//" | sed -e "s/(\$8)//" \
             | sed -e "s/(\$9)//" | sed -e "s/(\$10)//" | while read -r __line
@@ -918,39 +923,45 @@ _usage () {
 }
 
 # call: _load_libs ()
-# description: Sources `lib_shell.sh` (itself) and then every installed library `$MY_GIT_DIR/<lib>/lib_<lib>.sh` found by `_get_installed_libs`.
+# description: Sources `lib_shell.sh` (itself) and then every installed library found by `_get_installed_libs`, each one through `_lib_file`.
 # example: `_load_libs` (no arguments; requires `MY_GIT_DIR`)
 # return: Always `0` (unless a `source` fails). Not telemetry-instrumented.
 _load_libs () {
 #    _func_start "$@"
 
     local __lib
+    local __lib_file
 
     source "$MY_GIT_DIR/shell/lib_shell.sh"
 
     for __lib in $(_get_installed_libs); do
-        _verbose "Loading:$MY_GIT_DIR/$__lib/lib_$__lib.sh"
-        source  "$MY_GIT_DIR"/"$__lib"/lib_"$__lib".sh
+        __lib_file=$(_lib_file "$__lib")
+        _verbose "Loading:$__lib_file"
+        source "$__lib_file"
     done
 
 #    _func_end "0" ; return 0
 }
 
 # call: _load_lib ($1:lib)
-# description: Sources a single library `$MY_GIT_DIR/$1/lib_$1.sh`.
+# description: Sources a single library, resolved by `_lib_file` (`code/lib_<lib>.sh` first, then `lib_<lib>.sh`).
 # example: `_load_lib "shell"`
 # example: `$1` — library name
 # return: `0` — library sourced successfully
-# return: `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`) or `$MY_GIT_DIR/$1/lib_$1.sh` does not exist
+# return: `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`) or the file of the library does not exist
 _load_lib () {
     _func_start "$@"
 
     # Check argv
     if ! _exist "$1" ;then _error "LIB EMPTY" ; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
-    if ! _fileexist "$MY_GIT_DIR/$1/lib_$1.sh" ;then _error "$MY_GIT_DIR/$1/lib_$1.sh not exist, not sourcing" ; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
 
-    _verbose "Loading $MY_GIT_DIR/$1/lib_$1.sh"
-    source  "$MY_GIT_DIR"/"$1"/lib_"$1".sh
+    local __lib_file
+
+    __lib_file=$(_lib_file "$1")
+    if ! _fileexist "$__lib_file" ;then _error "$__lib_file not exist, not sourcing" ; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
+
+    _verbose "Loading $__lib_file"
+    source "$__lib_file"
 
     _func_end "0" ;  return 0
 }
@@ -988,7 +999,7 @@ _load_conf () {
 }
 
 # call: _get_installed_libs ()
-# description: Lists the names of all installed libraries, i.e. every directory under `$MY_GIT_DIR` that contains a matching `lib_<dir>.sh` file.
+# description: Lists the names of all installed libraries, i.e. every directory under `$MY_GIT_DIR` that contains a matching `lib_<dir>.sh` file, in the `code/` layout (`code/lib_<dir>.sh`) or in the root one.
 # example: `_get_installed_libs` (no arguments; requires `MY_GIT_DIR`)
 # return: Always `0`. Outputs the space-separated list of library names on stdout (trailing space removed).
 _get_installed_libs () {
@@ -997,10 +1008,56 @@ _get_installed_libs () {
     local __lib_dir
 
     for __lib_dir in $(ls "$MY_GIT_DIR"); do
-        if [ -e "$MY_GIT_DIR"/"$__lib_dir"/lib_"$__lib_dir".sh ]; then
+        if [ -e "$MY_GIT_DIR/$__lib_dir/lib_$__lib_dir.sh" ] || [ -e "$MY_GIT_DIR/$__lib_dir/code/lib_$__lib_dir.sh" ]; then
             echo -n "$__lib_dir "
         fi
     done | _remove_last_car
+
+    _func_end "0" ; return 0
+}
+
+# call: _lib_file ($1:lib)
+# description: Echoes the file of the library `$1`, the `code/` layout winning over the root one: `$MY_GIT_DIR/$1/code/lib_$1.sh` when it exists, else `$MY_GIT_DIR/$1/lib_$1.sh`.
+# example: `_lib_file "shell"` -> `/root/git/shell/code/lib_shell.sh`
+# example: `$1` — library name
+# return: `0` — the path echoed on stdout, the root one when neither file exists
+# return: `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`)
+_lib_file () {
+    _func_start "$@"
+
+    # Check argv
+    if ! _exist "$1"; then _error "LIB EMPTY" ; _func_end "$ERROR_ARGV" ; return "$ERROR_ARGV" ; fi
+
+    local __result="$MY_GIT_DIR/$1/lib_$1.sh"
+
+    if _fileexist "$MY_GIT_DIR/$1/code/lib_$1.sh"; then
+        __result="$MY_GIT_DIR/$1/code/lib_$1.sh"
+    fi
+
+    echo "$__result"
+
+    _func_end "0" ; return 0
+}
+
+# call: _lib_bats_file ($1:lib)
+# description: Echoes the BATS suite of the library `$1`, the `code/` layout winning over the root one: `$MY_GIT_DIR/$1/code/bats/tests.bats` when it exists, else `$MY_GIT_DIR/$1/bats/tests.bats`.
+# example: `_lib_bats_file "shell"` -> `/root/git/shell/code/bats/tests.bats`
+# example: `$1` — library name
+# return: `0` — the path echoed on stdout, the root one when neither file exists
+# return: `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`)
+_lib_bats_file () {
+    _func_start "$@"
+
+    # Check argv
+    if ! _exist "$1"; then _error "LIB EMPTY" ; _func_end "$ERROR_ARGV" ; return "$ERROR_ARGV" ; fi
+
+    local __result="$MY_GIT_DIR/$1/bats/tests.bats"
+
+    if _fileexist "$MY_GIT_DIR/$1/code/bats/tests.bats"; then
+        __result="$MY_GIT_DIR/$1/code/bats/tests.bats"
+    fi
+
+    echo "$__result"
 
     _func_end "0" ; return 0
 }
@@ -3937,7 +3994,7 @@ _show_color_code () {
 # call: _shellcheck ($1:files)
 # description: Runs ShellCheck on the target library files and then applies the project's custom lint rules (each function must have exactly one `# usage:`/`# call:` line and 1–2 `# description:` lines directly above its definition; `_error` must be followed by `return`/`exit` >0; use `$GREP` not raw `grep`; `_func_end` must take an argument and be followed by `return`/`exit`; `_func_end "1"` requires an `_error` on the same line; `return 0` is only allowed immediately before a closing `}` (the end of a function/block), so a `_func_end "0" ; return 0` directly followed by the function's closing brace is fine even when the file continues with top-level code after that brace; use `_curl` not raw `curl`; no `docker` piped to another command; `$?` must be tested with an `_error`; every `return` in a function that calls `_func_start` must be on the same line as `_func_end` — stack-balance rule). Comment lines and lines exempted with `# no _shellcheck` are skipped. Prints `no error found with shellcheck in ...` on success.
 # example: `_shellcheck "file1.sh" "file2.sh"` — check the given files
-# example: `_shellcheck` — check all `*.sh` files under `$MY_GIT_DIR/$LIB` (requires `$LIB` set and `$MY_GIT_DIR/$LIB/lib_$LIB.sh` to exist)
+# example: `_shellcheck` — check all `*.sh` files under `$MY_GIT_DIR/$LIB` (requires `$LIB` set and the file of the library to exist)
 # return: `0` — ShellCheck and all custom lint checks pass
 # return: `10` (`ERROR_ARGV`) — `shellcheck` not installed
 # return: `1` — lib file not found, ShellCheck errors, or a custom lint rule violation
@@ -3947,11 +4004,13 @@ _shellcheck () {
 
     # Check argv
     local __files
+    local __lib_file
 
     if ! _exist "$LIB" ; then
         __files="$*"
     else
-        if _exist "$LIB" && ! _fileexist "$MY_GIT_DIR/$LIB/lib_$LIB.sh" ;then _error "lib file not found" ; _usage; _func_end "1" ; return 1 ; fi
+        __lib_file=$(_lib_file "$LIB")
+        if ! _fileexist "$__lib_file" ;then _error "lib file not found" ; _usage; _func_end "1" ; return 1 ; fi
         __files=$(find "$MY_GIT_DIR"/"$LIB"/ -type f | $GREP -v "entry" | $GREP "\.sh$" | tr '\n' ' '  )
     fi
 
@@ -4048,8 +4107,8 @@ _shellcheck () {
 }
 
 # call: _bats ($1:filter)
-# description: Runs the BATS test suite (`bats/tests.bats`) of the library `$LIB` with verbose output. When an optional `$1` regex filter is given, only the tests whose name matches that regex are run (forwarded verbatim to `bats --filter <regex>`): a single test can be selected with a unique substring or an anchored `^exact name$`, several tests with an alternation such as `'name1|name2'`. A filter that matches no test still exits `0` (bats semantics), so verify the pattern if nothing ran.
-# example: `_bats` — run the whole suite; requires `$LIB` set and `$MY_GIT_DIR/$LIB/bats/tests.bats` to exist
+# description: Runs the BATS suite of the library `$LIB` (`code/bats/tests.bats` first, then `bats/tests.bats`) with verbose output. When an optional `$1` regex filter is given, only the tests whose name matches that regex are run (forwarded verbatim to `bats --filter <regex>`): a single test can be selected with a unique substring or an anchored `^exact name$`, several tests with an alternation such as `'name1|name2'`. A filter that matches no test still exits `0` (bats semantics), so verify the pattern if nothing ran.
+# example: `_bats` — run the whole suite; requires `$LIB` set and the suite of the library to exist
 # example: `_bats "_load_lib"` — run only the tests whose name contains `_load_lib`
 # example: `_bats "^_load_lib => true$"` — run exactly one test
 # example: `_bats "alpha one|beta two"` — run several tests
@@ -4063,16 +4122,24 @@ _bats () {
     # Check argv
     if ! _exist "$LIB"; then _error "no LIB found"; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
 
-    if _exist "$LIB" && ! _fileexist "$MY_GIT_DIR/$LIB/lib_$LIB.sh"; then _error "lib file not found" ;  _usage; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
+    local __lib_file
+    local __bats_file
+    local __lib_dir
+
+    __lib_file=$(_lib_file "$LIB")
+    if ! _fileexist "$__lib_file"; then _error "lib file not found" ;  _usage; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
 
     if _exist "$2"; then _error "too many arguments: only one filter regex is supported" ; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
+
+    __bats_file=$(_lib_bats_file "$LIB")
+    __lib_dir="${__lib_file%/*}"
 
     if _installed "bats"; then
         local __bats_args=(--verbose-run)
         if _exist "$1"; then __bats_args+=(--filter "$1"); fi
-        __bats_args+=("$MY_GIT_DIR/$LIB/bats/tests.bats")
+        __bats_args+=("$__bats_file")
 
-        cd "$MY_GIT_DIR/$LIB" || { _error "cannot cd to $MY_GIT_DIR/$LIB"; _func_end "1" ; return 1 ; }
+        cd "$__lib_dir" || { _error "cannot cd to $__lib_dir"; _func_end "1" ; return 1 ; }
         if bats "${__bats_args[@]}" ; then # --show-output-of-passing-tests
             _verbose "no error found"; cd - > /dev/null || { _error "cannot cd back"; _func_end "1" ; return 1 ; } ; _func_end "0" ; return 0
         else
@@ -4102,6 +4169,13 @@ _kcov () {
     local __tmp
     local __upload=true
     local __keep=false
+    local __lib_file
+    local __lib_dir
+    local __repo_dir
+
+    __lib_file=$(_lib_file "$LIB")
+    __lib_dir="${__lib_file%/*}"
+    __repo_dir="$MY_GIT_DIR/$LIB"
 
     if _exist "$1" && [ "$1" = "AI" ]; then __keep=true ; fi
 
@@ -4114,7 +4188,7 @@ _kcov () {
     _debug "tmp dir:$__tmp"
 
     if ! $DRY_RUN ; then
-        kcov --exclude-path="$MY_GIT_DIR/$LIB/.git/,$MY_GIT_DIR/$LIB/README.md,$MY_GIT_DIR/$LIB/ToDo.md,$MY_GIT_DIR/$LIB/functions.md,$MY_GIT_DIR/$LIB/AGENTS.md,/usr/,$MY_GIT_DIR/$LIB/.codecov.yml,$MY_GIT_DIR/$LIB/.pre-commit-config.yaml" --exclude-region=kcov@exclude-region-start:kcov@exclude-region-stop --include-path="$MY_GIT_DIR/$LIB" "$__tmp" "$MY_GIT_DIR/shell/my_warp.sh" --lib "$LIB" -b 1>/dev/null 2>/dev/null
+        kcov --exclude-path="$__lib_dir/.git/,$__repo_dir/README.md,$__repo_dir/ToDo.md,$__lib_dir/functions.md,$__repo_dir/functions.md,$__repo_dir/AGENTS.md,/usr/,$__repo_dir/.codecov.yml,$__repo_dir/.pre-commit-config.yaml" --exclude-region=kcov@exclude-region-start:kcov@exclude-region-stop --include-path="$__lib_dir" "$__tmp" "$MY_GIT_DIR/shell/my_warp.sh" --lib "$LIB" -b 1>/dev/null 2>/dev/null
 
         jq -r ".files | .[]" "$__tmp/my_warp.sh/coverage.json" | jq -r '"coverage: " + .file + " " + .percent_covered + "%"' | while IFS= read -r __line
         do
@@ -4197,20 +4271,21 @@ _hello_world () {
 }
 
 # call: _doc ($1:filename)
-# description: Generates the markdown function reference of lib_$LIB.sh into the given filename.
+# description: Generates the markdown function reference of the library `$LIB` into the given filename.
 _doc () {
     _func_start "$@"
 
     # Check argv
     if ! _exist "$1"; then _error "FILENAME EMPTY"; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
     if ! _exist "$LIB"; then _error "LIB EMPTY"; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
-    if ! _fileexist "$MY_GIT_DIR/$LIB/lib_$LIB.sh"; then _error "LIB FILE NOT FOUND: $MY_GIT_DIR/$LIB/lib_$LIB.sh"; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
 
     local __filename="$1"
-    local __libfile="$MY_GIT_DIR/$LIB/lib_$LIB.sh"
+    local __libfile
     local __libname
     local __tmp
 
+    __libfile=$(_lib_file "$LIB")
+    if ! _fileexist "$__libfile"; then _error "LIB FILE NOT FOUND: $__libfile"; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
     __libname=${__libfile##*/}
 
     if ! __tmp=$(_tmp_file) ; then _error "TMP: cannot create a temp file" ; _func_end "1" ; return 1 ; fi

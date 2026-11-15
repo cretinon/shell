@@ -330,23 +330,23 @@ This document describes every function defined in `lib_shell.sh`.
    - `_usage` with `$LIB` set (e.g. via `./my_warp.sh --lib shell -h`)
 3. **Returns:**
    - `0` — usage displayed
-   - `1` — `$LIB` is set but `$MY_GIT_DIR/$LIB/lib_$LIB.sh` does not exist (`No such LIB`)
+   - `1` — `$LIB` is set but the file of the library does not exist (`No such LIB`)
 
 ### `_load_libs`
-1. **Description:** Sources `lib_shell.sh` (itself) and then every installed library `$MY_GIT_DIR/<lib>/lib_<lib>.sh` found by `_get_installed_libs`.
+1. **Description:** Sources `lib_shell.sh` (itself) and then every installed library found by `_get_installed_libs`, each one through `_lib_file`.
 2. **Usage:**
    - `_load_libs` (no arguments; requires `MY_GIT_DIR`)
 3. **Returns:**
    - Always `0` (unless a `source` fails). Not telemetry-instrumented.
 
 ### `_load_lib`
-1. **Description:** Sources a single library `$MY_GIT_DIR/$1/lib_$1.sh`.
+1. **Description:** Sources a single library, resolved by `_lib_file` (`code/lib_<lib>.sh` first, then `lib_<lib>.sh`).
 2. **Usage:**
    - `_load_lib "shell"`
    - `$1` — library name
 3. **Returns:**
    - `0` — library sourced successfully
-   - `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`) or `$MY_GIT_DIR/$1/lib_$1.sh` does not exist
+   - `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`) or the file of the library does not exist
 
 ### `_load_conf`
 1. **Description:** Sources a configuration file. If a `my_<basename>` variant exists next to it (e.g. `my_my_warp.conf`), that one is sourced instead of the original.
@@ -358,11 +358,29 @@ This document describes every function defined in `lib_shell.sh`.
    - `10` (`ERROR_ARGV`) — `$1` empty (`CONF EMPTY`) or the file does not exist
 
 ### `_get_installed_libs`
-1. **Description:** Lists the names of all installed libraries, i.e. every directory under `$MY_GIT_DIR` that contains a matching `lib_<dir>.sh` file.
+1. **Description:** Lists the names of all installed libraries, i.e. every directory under `$MY_GIT_DIR` that contains a matching `lib_<dir>.sh` file, in the `code/` layout (`code/lib_<dir>.sh`) or in the root one.
 2. **Usage:**
    - `_get_installed_libs` (no arguments; requires `MY_GIT_DIR`)
 3. **Returns:**
    - Always `0`. Outputs the space-separated list of library names on stdout (trailing space removed).
+
+### `_lib_file`
+1. **Description:** Echoes the file of the library `$1`, the `code/` layout winning over the root one: `$MY_GIT_DIR/$1/code/lib_$1.sh` when it exists, else `$MY_GIT_DIR/$1/lib_$1.sh`.
+2. **Usage:**
+   - `_lib_file "shell"` -> `/root/git/shell/code/lib_shell.sh`
+   - `$1` — library name
+3. **Returns:**
+   - `0` — the path echoed on stdout, the root one when neither file exists
+   - `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`)
+
+### `_lib_bats_file`
+1. **Description:** Echoes the BATS suite of the library `$1`, the `code/` layout winning over the root one: `$MY_GIT_DIR/$1/code/bats/tests.bats` when it exists, else `$MY_GIT_DIR/$1/bats/tests.bats`.
+2. **Usage:**
+   - `_lib_bats_file "shell"` -> `/root/git/shell/code/bats/tests.bats`
+   - `$1` — library name
+3. **Returns:**
+   - `0` — the path echoed on stdout, the root one when neither file exists
+   - `10` (`ERROR_ARGV`) — `$1` empty (`LIB EMPTY`)
 
 ---
 
@@ -1278,16 +1296,16 @@ This document describes every function defined in `lib_shell.sh`.
 1. **Description:** Runs ShellCheck on the target library files and then applies the project's custom lint rules (each function must have exactly one `# usage:`/`# call:` line and 1–2 `# description:` lines directly above its definition; `_error` must be followed by `return`/`exit` >0; use `$GREP` not raw `grep`; `_func_end` must take an argument and be followed by `return`/`exit`; `_func_end "1"` requires an `_error` on the same line; `return 0` is only allowed immediately before a closing `}` (the end of a function/block), so a `_func_end "0" ; return 0` directly followed by the function's closing brace is fine even when the file continues with top-level code after that brace; use `_curl` not raw `curl`; no `docker` piped to another command; `$?` must be tested with an `_error`; every `return` in a function that calls `_func_start` must be on the same line as `_func_end` — stack-balance rule). Comment lines and lines exempted with `# no _shellcheck` are skipped. Prints `no error found with shellcheck in ...` on success.
 2. **Usage:**
    - `_shellcheck "file1.sh" "file2.sh"` — check the given files
-   - `_shellcheck` — check all `*.sh` files under `$MY_GIT_DIR/$LIB` (requires `$LIB` set and `$MY_GIT_DIR/$LIB/lib_$LIB.sh` to exist)
+   - `_shellcheck` — check all `*.sh` files under `$MY_GIT_DIR/$LIB` (requires `$LIB` set and the file of the library to exist)
 3. **Returns:**
    - `0` — ShellCheck and all custom lint checks pass
    - `10` (`ERROR_ARGV`) — `shellcheck` not installed
    - `1` — lib file not found, ShellCheck errors, or a custom lint rule violation
 
 ### `_bats`
-1. **Description:** Runs the BATS test suite (`bats/tests.bats`) of the library `$LIB` with verbose output. When an optional `$1` regex filter is given, only the tests whose name matches that regex are run (forwarded verbatim to `bats --filter <regex>`): a single test can be selected with a unique substring or an anchored `^exact name$`, several tests with an alternation such as `'name1|name2'`. A filter that matches no test still exits `0` (bats semantics), so verify the pattern if nothing ran.
+1. **Description:** Runs the BATS suite of the library `$LIB` (`code/bats/tests.bats` first, then `bats/tests.bats`) with verbose output. When an optional `$1` regex filter is given, only the tests whose name matches that regex are run (forwarded verbatim to `bats --filter <regex>`): a single test can be selected with a unique substring or an anchored `^exact name$`, several tests with an alternation such as `'name1|name2'`. A filter that matches no test still exits `0` (bats semantics), so verify the pattern if nothing ran.
 2. **Usage:**
-   - `_bats` — run the whole suite; requires `$LIB` set and `$MY_GIT_DIR/$LIB/bats/tests.bats` to exist
+   - `_bats` — run the whole suite; requires `$LIB` set and the suite of the library to exist
    - `_bats "_load_lib"` — run only the tests whose name contains `_load_lib`
    - `_bats "^_load_lib => true$"` — run exactly one test
    - `_bats "alpha one|beta two"` — run several tests
