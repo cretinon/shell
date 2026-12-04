@@ -2,16 +2,15 @@
 
 Bash library and orchestration system: reusable shell functions (logging, validation, arrays, YAML/JSON, network, time, telemetry, test harness) plus the `my_warp.sh` orchestrator, the single entry point used to call functions and libraries across projects.
 
-[![CircleCI](https://dl.circleci.com/status-badge/img/circleci/PJuzGhtpJT1B6rC5YF9SLA/RD3EguHi6n1Hz4ZnXR7yD2/tree/main.svg?style=svg)](https://dl.circleci.com/status-badge/redirect/circleci/PJuzGhtpJT1B6rC5YF9SLA/RD3EguHi6n1Hz4ZnXR7yD2/tree/main)
-
-[![Codecov](https://codecov.io/github/cretinon/shell/graph/badge.svg)](https://codecov.io/github/cretinon/shell)
+It exists so the bash projects of this fleet share one tested runtime instead of copying helpers.
+It is for the authors and agents of those projects: each one keeps its domain code in a feature library that loads on top of this base, and runs it through `my_warp.sh`.
 
 ## Table of contents
 
 * [Main files](#main-files)
 * [Prerequisites](#prerequisites)
 * [Setup](#setup)
-* [Configuration variables](#configuration-variables)
+* [Runtime variables](#runtime-variables)
 * [Usage](#usage)
 * [Testing & quality](#testing--quality)
 * [Documentation](#documentation)
@@ -46,40 +45,48 @@ sudo apt install -y git bash util-linux jq shellcheck bats bats-support bats-ass
 
 ## Setup
 
-1. Clone the repositories side by side under `${HOME}/git`, because the orchestrator loads the feature libraries from `MY_GIT_DIR`:
+1. Clone this repository into `${HOME}/git`, because the orchestrator loads the libraries from `MY_GIT_DIR`:
 
 ```shell
 mkdir -p "${HOME}/git"
 git clone https://github.com/cretinon/shell.git "${HOME}/git/shell"
-git clone <feature-library-url> "${HOME}/git/<lib>"
 ```
 
-2. Make `MY_GIT_DIR` available in your shell, so the examples below can be typed as is:
+2. Clone the feature libraries you need the same way, from their own remote, side by side under `${HOME}/git`, for example `storm` and `mcp`.
+
+3. Make `MY_GIT_DIR` available in your shell, so the examples below can be typed as is:
 
 ```shell
 export MY_GIT_DIR="${HOME}/git"
 ```
 
-3. Create `${HOME}/conf/my_warp.conf` (create `${HOME}/conf` first if needed) with this content:
+4. Create `${HOME}/conf/my_warp.conf` (create `${HOME}/conf` first if needed) with this content:
 
 ```shell
 # ${HOME}/conf/my_warp.conf
-VERBOSE=false
-DEBUG=false
 YUBIKEY=false
-FUNC_LIST=()
 MY_GIT_DIR="${HOME}/git"
 ```
 
-## Configuration variables
+## Runtime variables
 
-Every variable is set in `${HOME}/conf/my_warp.conf`. Any of them can also be exported in the environment, which takes precedence over the conf file.
+`my_warp.sh` sources `${HOME}/conf/my_warp.conf` over the variables already exported in your shell: the conf file wins when both set the same variable.
+The script then force-sets `VERBOSE`, `DEBUG`, `SYSLOG`, `DRY_RUN`, `DEFAULT`, `FORCE` and `FUNC_LIST`, so those always come from the script whatever the conf file or the environment says: a line for them in the conf never takes effect, and their switch is the way to change them.
 
-* `VERBOSE` (boolean): verbose step-by-step logs.
-* `DEBUG` (boolean): execution trace logs and internal shell diagnostics.
-* `YUBIKEY` (boolean): cryptographic hardware (YubiKey) availability.
+Settable in the conf:
+
 * `MY_GIT_DIR` (string, required): base directory of the local Git repositories.
-* `FUNC_LIST` (array): function-call/telemetry tracking data.
+* `YUBIKEY` (boolean): cryptographic hardware (YubiKey) availability.
+* `CURL_TIMEOUT` (integer, default `10`): bound of every `_curl` request, in seconds; a request that reaches it fails with return code `28`.
+
+Set by the script, changed with its switch:
+
+* `VERBOSE` (boolean, `-v` / `--verbose`): verbose step-by-step logs.
+* `DEBUG` (boolean, `-d` / `--debug`): execution trace logs and internal shell diagnostics.
+* `DRY_RUN` (boolean, `--dry-run`): make `-k` skip the real coverage run.
+* `DEFAULT` (boolean, `--default`): answer every prompt with its default value.
+* `FORCE` (boolean, `--force`): force the action instead of asking.
+* `SYSLOG` and `FUNC_LIST`: set by the wrapper at startup, with no switch.
 
 ## Usage
 
@@ -100,33 +107,37 @@ ansible docker linux_ha mcp shell storm tempo_shell tofu
 ```
 
 ```shell
-# Call a feature-library function
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> <function> [<option> <value>]
+# Call a command of a library: the library after --lib, its command next
+${MY_GIT_DIR}/shell/my_warp.sh --lib shell hello_world
 ```
+
+`hello_world` prints `Hello world` and exercises every logger level.
 
 ## Testing & quality
 
+The gate runs `-s`, then `-b`, then `-k`: lint, tests, coverage, and every step must exit `0`.
+Coverage minimum is 80%.
+An implementing agent runs `-s` and `-b` on its own tests; the full gate runs before any commit or PR, and CI runs the same gate.
+A feature library takes the same three actions, with its own name after `--lib`.
+
 ```shell
-# Run ShellCheck on a library (e.g. shell, mcp, storm, tempo_shell, ...)
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> -s
+# Lint the base library
+${MY_GIT_DIR}/shell/my_warp.sh --lib shell -s
 
-# Run your own tests only (regex filter on the @test names)
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> -b '<regex>'
+# Run the BATS suite of the base library
+${MY_GIT_DIR}/shell/my_warp.sh --lib shell -b
 
-# Run the FULL suite (quality-gate owner only)
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> -b
+# Measure the coverage of the base library, floor 80%, cleans its temp report
+${MY_GIT_DIR}/shell/my_warp.sh --lib shell -k
 
-# Measure the coverage, minimum 80% (quality-gate owner only), cleans its temp report
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> -k
-
-# Same, with the literal AI keyword: keeps the report and logs the path of its cobertura.xml
-${MY_GIT_DIR}/shell/my_warp.sh --lib <lib> -k AI
+# Same coverage with the literal AI keyword: keeps the report and logs the path of its cobertura.xml
+${MY_GIT_DIR}/shell/my_warp.sh --lib shell -k AI
 
 # Regenerate the functions.md reference from the lib doc markers
 ${MY_GIT_DIR}/shell/my_warp.sh --lib shell --doc functions.md
 ```
 
-The gate is lint, then tests, then coverage, and it runs in CI (`.circleci/config.yml`).
+`-b` alone runs the full suite; `-b` followed by a regex runs only the matching `@test` names.
 
 ## Documentation
 
@@ -136,9 +147,9 @@ The gate is lint, then tests, then coverage, and it runs in CI (`.circleci/confi
 
 The wrapper exits `0` on success, `1` on a generic failure and `10` (`ERROR_ARGV`) when an argument is invalid or a required tool is missing.
 
-* `${HOME}/conf/my_warp.conf does not exist` — the conf file of step 3 of [Setup](#setup) is missing.
+* `${HOME}/conf/my_warp.conf does not exist` — the conf file of step 4 of [Setup](#setup) is missing.
 * `${MY_GIT_DIR}/shell/lib_shell.sh does not exist` — `MY_GIT_DIR` does not point to the directory holding the `shell` project.
-* `Function _process_lib_<lib> not found in lib <lib>` — the feature library is not checked out under `MY_GIT_DIR`.
+* The wrapper reports the `_process_lib_` function of a library as not found — the feature library is not checked out under `MY_GIT_DIR`.
 * Unknown or mistyped library — compare the `--lib` value with the output of `--list-libs`.
 
 ## License
