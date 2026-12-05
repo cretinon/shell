@@ -18,7 +18,7 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 
 - The library: `/home/jcre/git/shell/code/lib_shell.sh`, sourced by the wrapper, with its per-function reference at `/home/jcre/git/shell/code/functions.md`.
 - The wrapper: `/home/jcre/git/shell/code/my_warp.sh`, the only entry point — `/home/jcre/git/shell/code/lib_shell.sh`, `bats`, `shellcheck` and `kcov` are never called directly.
-- The gate: three commands in a fixed order, every exit code `0` on a host that has `yq` v4 and `kcov`; on this controller `-b` reports three failures and `-k` exits `1` for their absence.
+- The gate: three commands in a fixed order, every exit code `0` on this controller now that `/home/jcre/git/bats/install/bats.yaml` has installed `yq` v4 and `kcov`; where that play has not run, `-b` reports three failures and `-k` exits `1` for their absence.
 - The procedure: `troubleshoot`, which reads a non-zero exit of those three.
 
 ## Usage
@@ -68,6 +68,6 @@ The gate of the library itself is separate: three commands through the wrapper, 
 
 `/home/jcre/git/shell/AGENTS.md` says an implementing agent runs `-s` and `-b '<regex>'` on its own tests, and the `code_reviewer` sub-agent runs the whole gate. CI runs the same three, and the coverage floor of 80% is set in `/home/jcre/git/shell/.codecov.yml`.
 
-`yq` v4 and `kcov` are not installed on this controller, so `-b` reports three failures on binary presence and `-k` exits `1` before it starts. That is an environment gap, stated in `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/SKILL.md`, not a regression of the library.
+`yq` v4 and `kcov` are both installed by `/home/jcre/git/bats/install/bats.yaml`, and with that play applied the gate completes here: `-s` exits `0`, `-b` reports 592 tests of which 592 pass, and `-k` exits `0` printing `my_warp.sh 100.00%` and `lib_shell.sh 96.45%`. On a machine where the play has not run, the three failures of `-b` are on binary presence and `-k` cannot start: that is the environment gap `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/SKILL.md` covers, not a regression of the library.
 
-The static scan of this plugin content is part of layer 1, and one finding of it is accepted, with its reason recorded here rather than edited away: `AS3` `Agent Snooping` / `Skill Enumeration` (`MEDIUM`, confidence 0.8) matches the path of this plugin's own `troubleshoot` skill, written in prose in the paragraph above. It enumerates no skills directory and reads no peer's file, so it is left in place.
+The static scan of this plugin content is part of layer 1, and its findings are accepted with their reasons recorded here rather than edited away: `AS3` `Agent Snooping` / `Skill Enumeration` (`MEDIUM`, confidence 0.8) matches the path of this plugin's own `troubleshoot` skill, written in prose in the paragraph above. It enumerates no skills directory and reads no peer's file, so it is left in place. `PE2` `Privilege Escalation` / `Sudo/Root Execution` (`MEDIUM`, confidence 0.7) matches the `sudo apt install -y … kcov` line at `/home/jcre/git/shell/README.md:47`, the Debian/Ubuntu install block of that readme. That line is the documented install path of that section, where a human reads it, and no play of this repository runs it — `/home/jcre/git/bats/install/bats.yaml` installs the same packages — so it is left in place.

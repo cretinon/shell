@@ -43,23 +43,12 @@ The second half of this step is the gate of the repository itself, run through t
 
 An implementing agent runs `-s` and `-b '{{filter}}'` on its own tests; the whole suite and `-k` are the full gate, which the `code_reviewer` sub-agent runs before a commit, as `/home/jcre/git/shell/AGENTS.md` states.
 
-**The environment gap of this controller: `yq` v4 and `kcov` are not installed.** Run here, the three commands read `-s` exits `0`, `-b` exits `1` on 592 tests of which 589 pass, and `-k` exits `1` without starting. The recap, quoted from that run:
+**The prerequisite of this controller: `yq` v4.42.1 and `kcov` are installed by `/home/jcre/git/bats/install/bats.yaml`.** With that play applied the gate completes here: `-s` exits `0`, `-b` reports 592 tests of which 592 pass, and `-k` exits `0` printing `my_warp.sh 100.00%` and `lib_shell.sh 96.45%`.
 
-```text
-1..592
-not ok 108 _json_2_yaml
-# [KO] yq not found
-not ok 109 _yaml_2_json
-# [KO] yq not found
-not ok 384 _kcov
-# [✗] kcov not found
-```
-
-- The third failure is the `_kcov` test of `/home/jcre/git/shell/code/bats/tests.bats` at line 3619, its `assert_success` failing on `kcov not found`.
-- Each of the three fails on the presence of a binary, not on the logic of the library. Read them as an environment gap, never as a regression of the code under test.
-- `--dry-run` does not dodge it: `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN` (`/home/jcre/git/shell/code/lib_shell.sh:4166`), which is why the `_kcov` test fails although it passes `--dry-run`.
-- The gap closes by installing them, nothing else. Until then `-k` proves nothing on this host, and the two conversion helpers of `/home/jcre/git/shell/code/lib_shell.sh` stay untested here.
-- CI carries part of what this host lacks: `/home/jcre/git/shell/.circleci/config.yml` installs `bats bats-assert bats-file bats-support` (`install-bats`) and `kcov` (`install-kcov`), then runs `-s`, `-b` and `-k` in that order. It only probes `yq` (`circleci-image-result`, `type yq ; yq --version`) and installs nothing for it, so the two conversion tests pass there only on an image that already ships `yq` v4.
+- A non-zero `-b` on such a controller is at least one `not ok` of the code under test: every test of the suite passes once the play has run, so read the failing line with step 2, never as a missing binary.
+- On a machine where the play has *not* run, the three tests that fail are the binary-presence ones: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, and the `_kcov` test of `/home/jcre/git/shell/code/bats/tests.bats` at line 3619 fails its `assert_success` on `kcov not found`, which leaves `-k` unable to start. Run the play, with its `verify` tag, instead of reading them as a regression.
+- `--dry-run` does not dodge them: `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN` (`/home/jcre/git/shell/code/lib_shell.sh:4166`), which is why the `_kcov` test fails although it passes `--dry-run`.
+- CI carries part of what that play provides: `/home/jcre/git/shell/.circleci/config.yml` installs `bats bats-assert bats-file bats-support` (`install-bats`) and `kcov` (`install-kcov`), then runs `-s`, `-b` and `-k` in that order. It only probes `yq` (`circleci-image-result`, `type yq ; yq --version`) and installs nothing for it, so the two conversion tests pass there only on an image that already ships `yq` v4.
 
 ## 2. logs
 

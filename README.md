@@ -47,7 +47,7 @@ On Debian/Ubuntu:
 sudo apt install -y git bash util-linux jq shellcheck bats bats-support bats-assert bats-file kcov
 ```
 
-This controller is still missing `yq` v4 and `kcov`: see [Testing & quality](#testing--quality) for what `-b` and `-k` report there.
+This controller carries `yq` v4.42.1 and `kcov` because `/home/jcre/git/bats/install/bats.yaml` installs them beside the four bats packages: see [Prerequisite of this controller](#prerequisite-of-this-controller).
 
 ## Setup
 
@@ -146,14 +146,14 @@ ${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell --doc code/functions.md
 
 `-b` alone runs the full suite; `-b` followed by a regex runs only the matching `@test` names.
 
-### Known limit of this controller
+### Prerequisite of this controller
 
-`yq` v4 and `kcov` are not installed here, so the gate cannot be green on this host: an environment gap, not a regression.
+`yq` v4.42.1 and `kcov` (`43+dfsg-1+b4`) are installed here by `/home/jcre/git/bats/install/bats.yaml`, beside the four bats packages, and that play removes Debian's `yq` (a `jq` wrapper) first. With it applied the gate is complete: `-s` exits `0`, `-b` reports 592 tests of which 592 pass, and `-k` exits `0` with `my_warp.sh 100.00%` and `lib_shell.sh 96.45%`.
 
-* `-b` reports 592 tests of which 589 pass: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`.
-* `-k` cannot start.
-* CI installs `kcov` and the bats packages but only *probes* `yq`, so the two conversion tests pass there only on an image that already ships `yq` v4.
-* The 80% minimum therefore stays unproven here until `kcov` is installed: with no `-k` run there is no report for the Codecov project status to score, and the owner chose to defer that.
+* On a machine where that play has not run, `-b` still fails its three binary-presence tests: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`.
+* `-k` cannot start there either: it needs `kcov`, and `--dry-run` does not dodge that, since `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN`.
+* CI installs `kcov` and the bats packages but only *probes* `yq`, so the two conversion tests pass there only on an image that already ships `yq` v4: the play, not the CI image, is what provides the binary here.
+* The 80% minimum is unenforced by `-k`, which exits `0` with the figures above: Codecov scores the report the CI `run-kcov` step uploads against the `target` of `.codecov.yml`.
 
 ## Documentation
 
@@ -165,7 +165,7 @@ The wrapper answers `0` on success, and on failure the status of the action. The
 
 * `${HOME}/conf/my_warp.conf does not exist` — the conf file of step 4 of [Setup](#setup) is missing.
 * `${MY_GIT_DIR}/shell/code/lib_shell.sh does not exist` — `MY_GIT_DIR` does not point to the directory holding the `shell` project.
-* A `-b` run that exits non-zero — read the `[KO] yq not found` and `[✗] kcov not found` lines first: they are the missing binaries of [Known limit](#known-limit-of-this-controller), not a broken test.
+* A `-b` run that exits non-zero — where `/home/jcre/git/bats/install/bats.yaml` has not run, read the `[KO] yq not found` and `[✗] kcov not found` lines first: they are the missing binaries of [Prerequisite of this controller](#prerequisite-of-this-controller), not a broken test.
 * The wrapper reports the `_process_lib_` function of a library as not found — the feature library is not checked out under `MY_GIT_DIR`.
 * Unknown or mistyped library — compare the `--lib` value with the output of `--list-libs`.
 

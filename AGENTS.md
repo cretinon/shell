@@ -43,7 +43,7 @@
 - `bats` with `bats-support`, `bats-assert`, `bats-file`: `bats/install/bats.yaml`
 - `shellcheck`, `kcov`
 - `MY_GIT_DIR` set, `${HOME}/conf/my_warp.conf` present
-- This controller has neither `yq` v4 nor `kcov` yet: see the known limit under Testing.
+- This controller carries `yq` v4 and `kcov` because `bats/install/bats.yaml` installs them: see the prerequisite under Testing.
 
 ## Configuration (base)
 
@@ -115,12 +115,12 @@ ${MY_GIT_DIR}/shell/code/my_warp.sh --lib <LIB> <action> [args]
 - A repository that ships `.ansible-lint` or `.yamllint` adds them to its gate: the implementing agent lints the files it changed, the `code_reviewer` lints the whole change. A linter failure is at least a **Major** finding.
 - CI (CircleCI) runs the same gate and uploads coverage to Codecov.
 
-Known limit of this controller, an environment fact and not a green gate: `yq` v4 and `kcov` are not installed.
+Prerequisite of this controller: `yq` v4.42.1 and `kcov` (`43+dfsg-1+b4`) are installed by `bats/install/bats.yaml`, which removes Debian's `yq` (a `jq` wrapper) first. With that play applied the gate is complete here: `-s` exits `0`, `-b` reports 592 tests of which 592 pass, and `-k` exits `0` with `my_warp.sh 100.00%` and `lib_shell.sh 96.45%`.
 
-- Run here, `-b` reports 592 tests of which 589 pass: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`. `-k` cannot start.
-- Both failures are a binary missing, not a regression of the library: the three tests fail on presence, and `--dry-run` does not dodge them since `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN`.
-- The CircleCI pipeline installs `kcov` (`install-kcov`) and the bats packages (`install-bats`) but only *probes* `yq` (`circleci-image-result`): it installs nothing for `yq`, so the two conversion tests pass there only on an image that ships `yq` v4 already.
-- The 80% floor is therefore unproven on this host until `kcov` is installed: with no `-k` run there is no report for the Codecov project status to score, and the owner chose to defer that; read `-b` and `-k` here as an environment report, never as a pass.
+- On a machine where that play has not run, `-b` still fails its three binary-presence tests: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`, and `-k` cannot start.
+- Those three fail on the presence of a binary, not on a regression of the library: `--dry-run` does not dodge them since `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN`.
+- The CircleCI pipeline installs `kcov` (`install-kcov`) and the bats packages (`install-bats`) but only *probes* `yq` (`circleci-image-result`): it installs nothing for `yq`, so the two conversion tests pass there only on an image that ships `yq` v4 already. The play of the `bats` repository is what provides it here.
+- The 80% floor is Codecov's alone: `-k` exits `0` with the figures above, whatever that score is, and Codecov scores the report the CI `run-kcov` step uploads against the `target` of `.codecov.yml`.
 
 ## Git Workflow (base)
 
