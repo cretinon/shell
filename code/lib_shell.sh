@@ -932,7 +932,7 @@ _load_libs () {
     local __lib
     local __lib_file
 
-    source "$MY_GIT_DIR/shell/lib_shell.sh"
+    source "$MY_GIT_DIR/shell/code/lib_shell.sh"
 
     for __lib in $(_get_installed_libs); do
         __lib_file=$(_lib_file "$__lib")
@@ -4188,7 +4188,7 @@ _kcov () {
     _debug "tmp dir:$__tmp"
 
     if ! $DRY_RUN ; then
-        kcov --exclude-path="$__lib_dir/.git/,$__repo_dir/README.md,$__repo_dir/ToDo.md,$__lib_dir/functions.md,$__repo_dir/functions.md,$__repo_dir/AGENTS.md,/usr/,$__repo_dir/.codecov.yml,$__repo_dir/.pre-commit-config.yaml" --exclude-region=kcov@exclude-region-start:kcov@exclude-region-stop --include-path="$__lib_dir" "$__tmp" "$MY_GIT_DIR/shell/my_warp.sh" --lib "$LIB" -b 1>/dev/null 2>/dev/null
+        kcov --exclude-path="$__lib_dir/.git/,$__repo_dir/README.md,$__repo_dir/ToDo.md,$__lib_dir/functions.md,$__repo_dir/functions.md,$__repo_dir/AGENTS.md,/usr/,$__repo_dir/.codecov.yml,$__repo_dir/.pre-commit-config.yaml" --exclude-region=kcov@exclude-region-start:kcov@exclude-region-stop --include-path="$__lib_dir" "$__tmp" "$MY_GIT_DIR/shell/code/my_warp.sh" --lib "$LIB" -b 1>/dev/null 2>/dev/null
 
         jq -r ".files | .[]" "$__tmp/my_warp.sh/coverage.json" | jq -r '"coverage: " + .file + " " + .percent_covered + "%"' | while IFS= read -r __line
         do

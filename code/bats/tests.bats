@@ -11,7 +11,7 @@ unset LIB
 CUR_NAME=${FUNCNAME[0]}
 
 # load our shell functions and all libs
-source $MY_GIT_DIR/shell/lib_shell.sh
+source $MY_GIT_DIR/shell/code/lib_shell.sh
 
 CHECK_KO="[KO]"
 CHECK_WARN="[WARN]"
@@ -49,23 +49,23 @@ teardown() {
 }
 
 @test "list-libs" {
-  run $MY_GIT_DIR/shell/my_warp.sh -v --list-libs
+  run $MY_GIT_DIR/shell/code/my_warp.sh -v --list-libs
   assert_output --partial 'shell'
 }
 
 @test "shellcheck" {
-  run $MY_GIT_DIR/shell/my_warp.sh -v --lib shell -s
+  run $MY_GIT_DIR/shell/code/my_warp.sh -v --lib shell -s
   assert_success
 }
 
 @test "_process_opts => bad first argument" {
-  run $MY_GIT_DIR/shell/my_warp.sh hello_world
+  run $MY_GIT_DIR/shell/code/my_warp.sh hello_world
   assert_failure
   [[ "$output" == *"Bad or missing argument"* ]]
 }
 
 @test "_process_opts => --default --force --yubikey" {
-  run $MY_GIT_DIR/shell/my_warp.sh --default --force --yubikey --lib shell hello_world
+  run $MY_GIT_DIR/shell/code/my_warp.sh --default --force --yubikey --lib shell hello_world
   assert_success
 }
 
@@ -74,7 +74,7 @@ teardown() {
 ####################################################################################################
 
 @test "usage" {
-  run $MY_GIT_DIR/shell/my_warp.sh -v -h
+  run $MY_GIT_DIR/shell/code/my_warp.sh -v -h
   assert_output "Usage :
   * This help                          => my_warp.sh -h | --help
   * Verbose                            => my_warp.sh -v | --verbose
@@ -471,29 +471,29 @@ teardown() {
 }
 
 @test "_fileexist => true" {
-  run _fileexist "$MY_GIT_DIR/shell/lib_shell.sh"
+  run _fileexist "$MY_GIT_DIR/shell/code/lib_shell.sh"
   assert_success
 }
 
 @test "_fileexist => false" {
-  run _fileexist "$MY_GIT_DIR/shell/lib_shell.sh2"
+  run _fileexist "$MY_GIT_DIR/shell/code/lib_shell.sh2"
   assert_failure
 }
 
 @test "_remotefileexist => true" {
-  run _remotefileexist "$MY_GIT_DIR/shell/lib_shell.sh"
+  run _remotefileexist "$MY_GIT_DIR/shell/code/lib_shell.sh"
   assert_success
 }
 
 @test "_remotefileexist => false" {
-  run _remotefileexist "$MY_GIT_DIR/shell/lib_shell.sh2"
+  run _remotefileexist "$MY_GIT_DIR/shell/code/lib_shell.sh2"
   assert_failure
 }
 
 @test "_remotefileexist => timeout" {
   timeout() { return 124; }
   VERBOSE=true
-  run _remotefileexist "$MY_GIT_DIR/shell/lib_shell.sh"
+  run _remotefileexist "$MY_GIT_DIR/shell/code/lib_shell.sh"
   assert_failure
   [[ "$output" == *"Timeout"* ]]
 }
@@ -2938,10 +2938,10 @@ EOF
 
     # a conf of its own, and no inherited value : the assertion is about the
     # default the wrapper exports, not about this machine's configuration
-    run env -u CURL_TIMEOUT HOME="$__home" bash -c 'source "$1" --lib shell >/dev/null 2>&1; printf "%s" "$CURL_TIMEOUT"' _ "$MY_GIT_DIR/shell/my_warp.sh"
+    run env -u CURL_TIMEOUT HOME="$__home" bash -c 'source "$1" --lib shell >/dev/null 2>&1; printf "%s" "$CURL_TIMEOUT"' _ "$MY_GIT_DIR/shell/code/my_warp.sh"
     assert_output "10"
 
-    run env CURL_TIMEOUT=25 HOME="$__home" bash -c 'source "$1" --lib shell >/dev/null 2>&1; printf "%s" "$CURL_TIMEOUT"' _ "$MY_GIT_DIR/shell/my_warp.sh"
+    run env CURL_TIMEOUT=25 HOME="$__home" bash -c 'source "$1" --lib shell >/dev/null 2>&1; printf "%s" "$CURL_TIMEOUT"' _ "$MY_GIT_DIR/shell/code/my_warp.sh"
     assert_output "25"
 }
 
@@ -3605,7 +3605,7 @@ __syslog_on () {
 ######################################### EVERYTHING ELSE ##########################################
 ####################################################################################################
 @test "_hello_world" {
-  run $MY_GIT_DIR/shell/my_warp.sh -d -v --lib shell hello_world
+  run $MY_GIT_DIR/shell/code/my_warp.sh -d -v --lib shell hello_world
   assert_line --index 5  'Hello world'
   assert_line --index 6 --partial 'SUCCESS'
   assert_line --index 7 --partial 'VERBOSE'
@@ -3615,14 +3615,14 @@ __syslog_on () {
 }
 
 @test "_kcov" {
-  run $MY_GIT_DIR/shell/my_warp.sh -v -d --lib shell -k --dry-run
+  run $MY_GIT_DIR/shell/code/my_warp.sh -v -d --lib shell -k --dry-run
   assert_success
 }
 
 @test "my_warp.sh => conf not found" {
   local __fake_home="$BATS_TEST_TMPDIR/home_no_conf"
   mkdir -p "$__fake_home"
-  run env HOME="$__fake_home" "$MY_GIT_DIR/shell/my_warp.sh"
+  run env HOME="$__fake_home" "$MY_GIT_DIR/shell/code/my_warp.sh"
   assert_output --partial "$__fake_home/conf/my_warp.conf does not exist"
 }
 
@@ -3630,8 +3630,8 @@ __syslog_on () {
   local __fake_home="$BATS_TEST_TMPDIR/home_no_lib"
   mkdir -p "$__fake_home/conf" "$__fake_home/git/shell"
   echo -e "VERBOSE=false\nDEBUG=false\nMY_GIT_DIR=\"$__fake_home/git\"" > "$__fake_home/conf/my_warp.conf"
-  run env HOME="$__fake_home" "$MY_GIT_DIR/shell/my_warp.sh"
-  assert_output --partial "$__fake_home/git/shell/lib_shell.sh does not exist"
+  run env HOME="$__fake_home" "$MY_GIT_DIR/shell/code/my_warp.sh"
+  assert_output --partial "$__fake_home/git/shell/code/lib_shell.sh does not exist"
 }
 
 @test "my_warp.sh => dispatcher curl with options" {
@@ -3639,13 +3639,13 @@ __syslog_on () {
   mkdir -p "$__bindir"
   printf '#!/bin/bash\necho "OK"\nexit 0\n' > "$__bindir/curl"
   chmod +x "$__bindir/curl"
-  run env PATH="$__bindir:$PATH" $MY_GIT_DIR/shell/my_warp.sh --lib shell curl --method POST --url "http://example.com" --header "H1" --header-data "H2" --data "data"
+  run env PATH="$__bindir:$PATH" $MY_GIT_DIR/shell/code/my_warp.sh --lib shell curl --method POST --url "http://example.com" --header "H1" --header-data "H2" --data "data"
   assert_success
   [[ "$output" == *"OK"* ]]
 }
 
 @test "my_warp.sh => dispatcher unknown command" {
-  run $MY_GIT_DIR/shell/my_warp.sh --lib shell this_command_does_not_exist
+  run $MY_GIT_DIR/shell/code/my_warp.sh --lib shell this_command_does_not_exist
   assert_failure
   [[ "$output" == *"command this_command_does_not_exist not found"* ]]
 }
@@ -3823,13 +3823,13 @@ __syslog_on () {
 }
 
 @test "_tmp_file outside a function => error" {
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_file"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_file"
   assert_failure
   [[ "$output" == *"we'r not in a function, weird"* ]]
 }
 
 @test "_tmp_file works when \$0 starts with a dash (login shell style)" {
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_file_from_dash() { _tmp_file; }; _tmp_file_from_dash" -bash
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_file_from_dash() { _tmp_file; }; _tmp_file_from_dash" -bash
   assert_success
   [[ "$output" =~ ^/tmp/-bash/-bash_tmp_file_from_dash\. ]]
   [ -f "$output" ]
@@ -3837,7 +3837,7 @@ __syslog_on () {
 
 @test "_tmp_file creates the /tmp/<script> directory and the file" {
   local __script="eca_tmp_file_probe"
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_probe() { local __f ; __f=\"\$(_tmp_file)\" ; echo \"\$__f\" ; if [ -f \"\$__f\" ] ; then echo FILE_OK ; fi ; }; _tmp_probe" "$__script"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_probe() { local __f ; __f=\"\$(_tmp_file)\" ; echo \"\$__f\" ; if [ -f \"\$__f\" ] ; then echo FILE_OK ; fi ; }; _tmp_probe" "$__script"
   assert_success
   assert_line "FILE_OK"
   [[ "${lines[0]}" =~ ^/tmp/${__script}/${__script}_tmp_probe\. ]]
@@ -3845,34 +3845,34 @@ __syslog_on () {
 }
 
 @test "_tmp_file => error when \$0 does not resolve to a script name" {
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_probe() { _tmp_file; }; _tmp_probe" ""
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_probe() { _tmp_file; }; _tmp_probe" ""
   assert_failure
   [[ "$output" == *"SCRIPT: cannot resolve \$0"* ]]
 }
 
 @test "_tmp_file => error when the directory cannot be created" {
   local __script="eca_tmp_file_nodir"
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; mkdir() { return 1 ; } ; _tmp_probe() { _tmp_file; }; _tmp_probe" "$__script"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; mkdir() { return 1 ; } ; _tmp_probe() { _tmp_file; }; _tmp_probe" "$__script"
   assert_failure
   [[ "$output" == *"DIR: cannot create /tmp/$__script"* ]]
 }
 
 @test "_tmp_file => error when the file cannot be created" {
   local __script="eca_tmp_file_notouch"
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; touch() { return 1 ; } ; _tmp_probe() { _tmp_file; }; _tmp_probe" "$__script"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; touch() { return 1 ; } ; _tmp_probe() { _tmp_file; }; _tmp_probe" "$__script"
   assert_failure
   [[ "$output" == *"FILE: cannot create /tmp/$__script/"* ]]
 }
 
 @test "_tmp_dir outside a function => error" {
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_dir"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_dir"
   assert_failure
   [[ "$output" == *"we'r not in a function, weird"* ]]
 }
 
 @test "_tmp_dir creates the /tmp/<script> directory and the temp directory" {
   local __script="eca_tmp_dir_probe"
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_probe() { local __d ; __d=\"\$(_tmp_dir)\" ; echo \"\$__d\" ; if [ -d \"\$__d\" ] ; then echo DIR_OK ; fi ; }; _tmp_probe" "$__script"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_probe() { local __d ; __d=\"\$(_tmp_dir)\" ; echo \"\$__d\" ; if [ -d \"\$__d\" ] ; then echo DIR_OK ; fi ; }; _tmp_probe" "$__script"
   assert_success
   assert_line "DIR_OK"
   [[ "${lines[0]}" =~ ^/tmp/${__script}/${__script}_tmp_probe\. ]]
@@ -3880,14 +3880,14 @@ __syslog_on () {
 }
 
 @test "_tmp_dir => error when \$0 does not resolve to a script name" {
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; _tmp_probe() { _tmp_dir; }; _tmp_probe" ""
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; _tmp_probe() { _tmp_dir; }; _tmp_probe" ""
   assert_failure
   [[ "$output" == *"SCRIPT: cannot resolve \$0"* ]]
 }
 
 @test "_tmp_dir => error when the directory cannot be created" {
   local __script="eca_tmp_dir_nodir"
-  run bash -c "source $MY_GIT_DIR/shell/lib_shell.sh; mkdir() { return 1 ; } ; _tmp_probe() { _tmp_dir; }; _tmp_probe" "$__script"
+  run bash -c "source $MY_GIT_DIR/shell/code/lib_shell.sh; mkdir() { return 1 ; } ; _tmp_probe() { _tmp_dir; }; _tmp_probe" "$__script"
   assert_failure
   [[ "$output" == *"DIR: cannot create /tmp/$__script/"* ]]
 }
@@ -4038,7 +4038,7 @@ __syslog_on () {
 ######################################## SHELLCHECK BRANCHES #######################################
 
 @test "_shellcheck with explicit files (no LIB)" {
-  run _shellcheck "$MY_GIT_DIR/shell/lib_shell.sh"
+  run _shellcheck "$MY_GIT_DIR/shell/code/lib_shell.sh"
   assert_success
 }
 
@@ -4374,7 +4374,7 @@ EOF
   LIB=shell
   run _doc "$__out"
   assert_success
-  diff "$MY_GIT_DIR/shell/functions.md" "$__out"
+  diff "$MY_GIT_DIR/shell/code/functions.md" "$__out"
   assert_success
 }
 
@@ -5540,7 +5540,7 @@ __crypt_fixture() {
 
 @test "_ssh_run => ssh is called from one place, without reading stdin" {
     # a call is `ssh` after the start of the line, a pipe, a `;`, a `&&`, or a command substitution
-    run $GREP -nE '(^|[|;&(]|\$\(|[[:space:]])[[:space:]]*ssh[[:space:]]' "$MY_GIT_DIR/shell/lib_shell.sh"
+    run $GREP -nE '(^|[|;&(]|\$\(|[[:space:]])[[:space:]]*ssh[[:space:]]' "$MY_GIT_DIR/shell/code/lib_shell.sh"
     assert_success
     [ "${#lines[@]}" -eq 1 ]
     [[ "${lines[0]}" == *" -n "* ]]
