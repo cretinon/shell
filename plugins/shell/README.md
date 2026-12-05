@@ -1,0 +1,60 @@
+# shell (ECA plugin)
+
+Personal ECA plugin for the bash runtime of the fleet: the library `/home/jcre/git/shell/code/lib_shell.sh`, the wrapper `/home/jcre/git/shell/code/my_warp.sh`, and the one procedure that reads a red gate.
+It is for the owner and the agents who change a bash library of the fleet: this plugin hands them the runtime they call, and the steps that diagnose it when it fails.
+
+## Components
+
+| Path | Role |
+|------|------|
+| `/home/jcre/git/shell/plugins/shell/.eca-plugin/plugin.json` | the plugin name alone, `shell`, which the loader prefixes the skill with |
+| `/home/jcre/git/shell/plugins/shell/eca.json` | no MCP server (`"mcpServers": {}`) and no pre-approval entry: this plugin ships files, not a server |
+| `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/` | diagnose the gate: `-s`, `-b` and `-k` through the wrapper, the output of the run, then the answer "no series" |
+| `/home/jcre/git/shell/plugins/shell/rules/` | absent: no rule of its own, the fleet-wide `archi` rule covers every file |
+| `/home/jcre/git/shell/plugins/shell/agents/` | absent: the change of a library is reviewed by `code_reviewer`, not by a reviewer of this service |
+| `/home/jcre/git/shell/plugins/shell/hooks/` | absent: no hook |
+
+## What it hands an agent
+
+- The library: `/home/jcre/git/shell/code/lib_shell.sh`, sourced by the wrapper, with its per-function reference at `/home/jcre/git/shell/code/functions.md`.
+- The wrapper: `/home/jcre/git/shell/code/my_warp.sh`, the only entry point — `/home/jcre/git/shell/code/lib_shell.sh`, `bats`, `shellcheck` and `kcov` are never called directly.
+- The gate: three commands in a fixed order, every exit code `0` on a host that has `yq` v4 and `kcov`; on this controller `-b` reports three failures and `-k` exits `1` for their absence.
+- The procedure: `troubleshoot`, which reads a non-zero exit of those three.
+
+## Usage
+
+- Load the skill with `eca__skill` and the name `troubleshoot`, or inside ECA as `/shell:troubleshoot`, the plugin namespace followed by the skill name.
+- The gate, one command at a time, from anywhere once `MY_GIT_DIR` is set by `/home/jcre/conf/my_warp.conf`:
+
+```shell
+/home/jcre/git/shell/code/my_warp.sh --lib shell -s
+/home/jcre/git/shell/code/my_warp.sh --lib shell -b
+/home/jcre/git/shell/code/my_warp.sh --lib shell -k
+```
+
+- `-s` lints, `-b` runs the suite `/home/jcre/git/shell/code/bats/tests.bats`, `-k` measures coverage and prints it per file.
+- `-b '<regex>'` narrows the suite to the matching `@test` names. A feature library loaded on top of this one takes the same three commands with its own name after `--lib`.
+- `--lib shell --doc functions.md` regenerates the function reference from the doc markers of the library.
+- For the suite itself, writing a test and keeping it in step with the code, the skill of the separate `bats` plugin is `/bats:bats`, once that plugin is loaded.
+
+## Install
+
+Nothing to install: the plugin starts no server, so loading it is a registration.
+
+1. Register this checkout in the ECA configuration, `/home/jcre/.config/eca/config.json`: add `shell` to the `plugins.install` list, and a `shell-local` entry whose `source` is `/home/jcre/git/shell`, the shape `bats-local` already uses. The marketplace manifest `/home/jcre/git/shell/.eca-plugin/marketplace.json` of this repository lists the plugin with `source: plugins/shell`.
+2. Restart ECA: a session loads its plugins when its server starts, not when a chat opens.
+3. Check: `/shell:troubleshoot` answers.
+
+## Testing
+
+This plugin ships no test of its own. Its content is scanned by `skillspector`, and the gate it documents is the gate of the repository, run from the repository root with the full set before a commit and a PR:
+
+```shell
+/home/jcre/git/shell/code/my_warp.sh --lib shell -s
+/home/jcre/git/shell/code/my_warp.sh --lib shell -b
+/home/jcre/git/shell/code/my_warp.sh --lib shell -k
+```
+
+`/home/jcre/git/shell/AGENTS.md` says an implementing agent runs `-s` and `-b '<regex>'` on its own tests, and the `code_reviewer` sub-agent runs the whole gate. CI runs the same three, and the coverage floor of 80% is set in `/home/jcre/git/shell/.codecov.yml`.
+
+`yq` v4 and `kcov` are not installed on this controller, so `-b` reports three failures on binary presence and `-k` exits `1` before it starts. That is an environment gap, stated in `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/SKILL.md`, not a regression of the library.
