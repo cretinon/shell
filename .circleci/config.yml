@@ -79,7 +79,7 @@ commands:
     steps:
       - run:
           name: set all prereq for my_warp
-          command: chmod +x ${HOME}/project/git/shell/my_warp.sh ; mkdir ${HOME}/conf ; echo -e "VERBOSE=false\nDEBUG=false\nYUBIKEY=false\nFUNC_LIST=()\nMY_GIT_DIR=\"\${HOME}/project/git\"" > ${HOME}/conf/my_warp.conf
+          command: chmod +x ${HOME}/project/git/shell/code/my_warp.sh ; mkdir ${HOME}/conf ; echo -e "VERBOSE=false\nDEBUG=false\nYUBIKEY=false\nFUNC_LIST=()\nMY_GIT_DIR=\"\${HOME}/project/git\"" > ${HOME}/conf/my_warp.conf
 
   circleci-image-result:
     description: 'results of previous build steps'
@@ -93,21 +93,21 @@ commands:
     steps:
       - run:
           name: Run shellcheck
-          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/my_warp.sh --lib shell -s
+          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/code/my_warp.sh --lib shell -s
 
   run-bats:
     description: 'run bats'
     steps:
       - run:
           name: Run bats
-          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/my_warp.sh --lib shell -b
+          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/code/my_warp.sh --lib shell -b
 
   run-kcov:
     description: 'run kcov'
     steps:
       - run:
           name: Run kcov
-          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/my_warp.sh -d -v --lib shell -k
+          command: cd "${HOME}/project/git/shell" && MY_GIT_DIR="${HOME}/project/git" ${HOME}/project/git/shell/code/my_warp.sh -d -v --lib shell -k
 
 jobs:
   build-and-test:
