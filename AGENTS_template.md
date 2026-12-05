@@ -12,12 +12,12 @@
 
 | Path | Edit it to... |
 |------|---------------|
-| `lib_<LIB>.sh` | <change the library logic> |
-| `bats/tests.bats` | <change the tests> |
+| `code/lib_<LIB>.sh` | <change the library logic> |
+| `code/bats/tests.bats` | <change the tests> |
 | `conf/<LIB>.conf` | <change local defaults> |
 | `README.md` | <document usage for users> |
 
-Generated, never edited by hand: `functions.md`.
+Generated, never edited by hand: `code/functions.md`.
 
 ## Invariants
 

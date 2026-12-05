@@ -19,10 +19,12 @@ It is for the authors and agents of those projects: each one keeps its domain co
 
 ## Main files
 
-* `my_warp.sh` — orchestrator entry point. Loads the conf, sources the libraries, dispatches the requested action.
-* `lib_shell.sh` — core runtime and utilities (telemetry, logger, validation, arrays, YAML/JSON, strings, git, network, time, test harness, CLI dispatcher).
-* `functions.md` — auto-generated API reference (see [Documentation](#documentation)).
-* `bats/tests.bats` — BATS test suite of this library.
+* `code/my_warp.sh` — orchestrator entry point. Loads the conf, sources the libraries, dispatches the requested action.
+* `code/lib_shell.sh` — core runtime and utilities (telemetry, logger, validation, arrays, YAML/JSON, strings, git, network, time, test harness, CLI dispatcher).
+* `code/functions.md` — auto-generated API reference (see [Documentation](#documentation)).
+* `code/bats/tests.bats` — BATS test suite of this library.
+* `plugins/shell/` — ECA plugin of the library: its manifest and the `troubleshoot` skill.
+* `install/shell.yaml` — play that registers the plugin on the controller, with a `verify` tag.
 * [AGENTS.md](AGENTS.md) — contributor and agent rules (sync requirements, quality gate, git and coding conventions).
 * `.circleci/config.yml` — CI pipeline running the quality gate.
 * Domain feature libraries live in separate projects (`mcp`, `storm`, `tempo_shell`, ...) and are loaded on top of this base.
@@ -32,16 +34,20 @@ It is for the authors and agents of those projects: each one keeps its domain co
 * `git`, `bash` and `getopt` (util-linux) to run the orchestrator.
 * `jq` for the JSON helpers and the coverage summary.
 * `shellcheck` for `-s`.
-* `bats` with `bats-support`, `bats-assert` and `bats-file` for `-b`.
-* `kcov` for `-k`.
+* `bats` with `bats-support`, `bats-assert` and `bats-file` for `-b`. The fleet installs the four packages with `/home/jcre/git/bats/install/bats.yaml`.
+* `yq` v4 for the YAML helpers, `kcov` for `-k`.
 * The tools used by the feature libraries you load.
 * Optional: a `CODECOV_TOKEN` to upload the coverage report.
+
+None of them is installed by this repository.
 
 On Debian/Ubuntu:
 
 ```shell
 sudo apt install -y git bash util-linux jq shellcheck bats bats-support bats-assert bats-file kcov
 ```
+
+This controller is still missing `yq` v4 and `kcov`: see [Testing & quality](#testing--quality) for what `-b` and `-k` report there.
 
 ## Setup
 
@@ -90,25 +96,25 @@ Set by the script, changed with its switch:
 
 ## Usage
 
-The orchestrator wrapper is the only entry point. Never call `lib_shell.sh`, `bats`, `shellcheck` or `kcov` directly.
+The orchestrator wrapper is the only entry point. Never call `code/lib_shell.sh`, `bats`, `shellcheck` or `kcov` directly.
 
 ```shell
 # Display help
-${MY_GIT_DIR}/shell/my_warp.sh -h
+${MY_GIT_DIR}/shell/code/my_warp.sh -h
 
 # List installed libraries
-${MY_GIT_DIR}/shell/my_warp.sh --list-libs
+${MY_GIT_DIR}/shell/code/my_warp.sh --list-libs
 ```
 
-Sample output of `--list-libs` (your installed libraries will differ):
+Sample output of `--list-libs` on this controller (yours will differ):
 
 ```text
-ansible docker linux_ha mcp shell storm tempo_shell tofu
+github shell
 ```
 
 ```shell
 # Call a command of a library: the library after --lib, its command next
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell hello_world
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell hello_world
 ```
 
 `hello_world` prints `Hello world` and exercises every logger level.
@@ -116,39 +122,50 @@ ${MY_GIT_DIR}/shell/my_warp.sh --lib shell hello_world
 ## Testing & quality
 
 The gate runs `-s`, then `-b`, then `-k`: lint, tests, coverage, and every step must exit `0`.
-Coverage minimum is 80%.
+`-k` enforces no threshold: it prints the coverage per file and exits `0` whenever `kcov` ran.
+The 80% minimum is a policy, not a check of the wrapper: it is the `target` of the default project status of `.codecov.yml` (`coverage.status.project.default.target: 80%`), which Codecov scores from the report the CI step `run-kcov` uploads, and `-k` exits `0` whatever that score is.
 An implementing agent runs `-s` and `-b` on its own tests; the full gate runs before any commit or PR, and CI runs the same gate.
 A feature library takes the same three actions, with its own name after `--lib`.
 
 ```shell
 # Lint the base library
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell -s
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell -s
 
 # Run the BATS suite of the base library
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell -b
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell -b
 
-# Measure the coverage of the base library, floor 80%, cleans its temp report
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell -k
+# Measure the coverage of the base library: prints it per file, enforces no threshold, cleans its temp report
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell -k
 
 # Same coverage with the literal AI keyword: keeps the report and logs the path of its cobertura.xml
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell -k AI
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell -k AI
 
-# Regenerate the functions.md reference from the lib doc markers
-${MY_GIT_DIR}/shell/my_warp.sh --lib shell --doc functions.md
+# Regenerate the code/functions.md reference from the lib doc markers, run from the repository root
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib shell --doc code/functions.md
 ```
 
 `-b` alone runs the full suite; `-b` followed by a regex runs only the matching `@test` names.
 
+### Known limit of this controller
+
+`yq` v4 and `kcov` are not installed here, so the gate cannot be green on this host: an environment gap, not a regression.
+
+* `-b` reports 592 tests of which 589 pass: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`.
+* `-k` cannot start.
+* CI installs `kcov` and the bats packages but only *probes* `yq`, so the two conversion tests pass there only on an image that already ships `yq` v4.
+* The 80% minimum therefore stays unproven here until `kcov` is installed: with no `-k` run there is no report for the Codecov project status to score, and the owner chose to defer that.
+
 ## Documentation
 
-* `functions.md` — per-function reference of `lib_shell.sh`. It is **auto-generated** by `_doc` from the `# usage:` / `# call:`, `# description:`, `# example:`, `# param:` and `# return:` markers in the source. Edit the source comments, then regenerate with `--doc`. A BATS test enforces that the committed file stays in sync.
+* `code/functions.md` — per-function reference of `code/lib_shell.sh`. It is **auto-generated** by `_doc` from the `# usage:` / `# call:`, `# description:`, `# example:`, `# param:` and `# return:` markers in the source. Edit the source comments, then regenerate with `--doc code/functions.md`. A BATS test enforces that the committed file stays in sync.
 
 ## Troubleshooting
 
-The wrapper exits `0` on success, `1` on a generic failure and `10` (`ERROR_ARGV`) when an argument is invalid or a required tool is missing.
+The wrapper answers `0` on success, and on failure the status of the action. The `-s`, `-b`, `-k`, `--doc` and `--list-libs` actions collapse a failure to `1` (`code/lib_shell.sh:809-813`); a library command reached as `--lib <LIB> <command>` exits with that function's own status (`code/my_warp.sh:13-19`), `10` (`ERROR_ARGV`, `code/lib_shell.sh:18`) for an invalid argument or a missing tool and `28` for a request that reaches `CURL_TIMEOUT` (`code/lib_shell.sh:2684`). A log reading `End - returning:10` therefore ends `--lib shell curl` with status `10` and `-k` with status `1`: read the logged code and the shell status together.
 
 * `${HOME}/conf/my_warp.conf does not exist` — the conf file of step 4 of [Setup](#setup) is missing.
-* `${MY_GIT_DIR}/shell/lib_shell.sh does not exist` — `MY_GIT_DIR` does not point to the directory holding the `shell` project.
+* `${MY_GIT_DIR}/shell/code/lib_shell.sh does not exist` — `MY_GIT_DIR` does not point to the directory holding the `shell` project.
+* A `-b` run that exits non-zero — read the `[KO] yq not found` and `[✗] kcov not found` lines first: they are the missing binaries of [Known limit](#known-limit-of-this-controller), not a broken test.
 * The wrapper reports the `_process_lib_` function of a library as not found — the feature library is not checked out under `MY_GIT_DIR`.
 * Unknown or mistyped library — compare the `--lib` value with the output of `--list-libs`.
 

@@ -4,43 +4,46 @@
 
 ## Project Overview
 
-- `shell` is the foundation of the bash libraries: the orchestrator `my_warp.sh` and the runtime library `lib_shell.sh`.
+- `shell` is the foundation of the bash libraries: the orchestrator `code/my_warp.sh` and the runtime library `code/lib_shell.sh`.
 - Feature libraries (`mcp`, `storm`, `tofu`...) live in sibling projects and load on top of it.
-- `my_warp.sh`:
+- `code/my_warp.sh`:
   1. loads `${HOME}/conf/my_warp.conf`
-  2. sources `lib_shell.sh`
+  2. sources `code/lib_shell.sh`
   3. loads the installed libraries
   4. parses the CLI and runs the requested action
-- A library is discovered when `${MY_GIT_DIR}/<lib>/lib_<lib>.sh` exists.
+- A library is discovered when `${MY_GIT_DIR}/<lib>/code/lib_<lib>.sh` exists, the flat `${MY_GIT_DIR}/<lib>/lib_<lib>.sh` staying the fallback for a library not yet migrated (`_lib_file`).
 
 ## Project Layout
 
 | Path | Edit it to... |
 |------|---------------|
-| `my_warp.sh` | change the orchestrator: conf loading, global defaults |
-| `lib_shell.sh` | change a runtime helper |
-| `bats/tests.bats` | change the tests |
+| `code/my_warp.sh` | change the orchestrator: conf loading, global defaults |
+| `code/lib_shell.sh` | change a runtime helper |
+| `code/bats/tests.bats` | change the tests |
+| `plugins/shell/` | change the ECA plugin: its skill and its manifest |
+| `install/shell.yaml` | change how the plugin is registered on the controller |
 | `README.md` | document installation and usage for users |
 
-- Generated, never edited by hand: `functions.md`.
-- Helper families of `lib_shell.sh`:
+- Generated, never edited by hand: `code/functions.md`.
+- Helper families of `code/lib_shell.sh`:
   - runtime: telemetry, logging, validation
   - data: JSON/YAML, arrays, strings, time
   - integration: git and GitHub, HTTP, network
   - orchestration: option parsing, usage, test harness, TUI
-- `functions.md` lists every function.
+- `code/functions.md` lists every function.
 
 ## Invariants
 
-- **Library-agnostic**: `lib_shell.sh` holds no domain logic. Domain code belongs to a feature library.
+- **Library-agnostic**: `code/lib_shell.sh` holds no domain logic. Domain code belongs to a feature library.
 - **AGENTS.md is read-only for agents**: agents never modify an `AGENTS.md` file unless the user explicitly asks.
 
 ## Prerequisites (base)
 
 - `bash` 5 or later, `jq`, `yq` v4
-- `bats` with `bats-support`, `bats-assert`, `bats-file`
+- `bats` with `bats-support`, `bats-assert`, `bats-file`: `bats/install/bats.yaml`
 - `shellcheck`, `kcov`
 - `MY_GIT_DIR` set, `${HOME}/conf/my_warp.conf` present
+- This controller has neither `yq` v4 nor `kcov` yet: see the known limit under Testing.
 
 ## Configuration (base)
 
@@ -58,7 +61,7 @@ Runtime variables:
 | `YUBIKEY` | from conf | A YubiKey is available |
 | `CURL_TIMEOUT` | `10` | Bound of every `_curl` request, in seconds |
 
-- `CURL_TIMEOUT`: a request that reaches it fails with `curl timeout`.
+- `CURL_TIMEOUT`: a request that reaches it fails with return code `28` and logs `CURL_TIMEOUT: timeout after <n>s` (`code/lib_shell.sh:2684`).
 
 ## External Access
 
@@ -74,7 +77,7 @@ Runtime variables:
 Every command goes through the wrapper. Never call `shellcheck`, `bats` or `kcov` directly.
 
 ```shell
-${MY_GIT_DIR}/shell/my_warp.sh --lib <LIB> <action> [args]
+${MY_GIT_DIR}/shell/code/my_warp.sh --lib <LIB> <action> [args]
 ```
 
 | Option | Action |
@@ -82,15 +85,16 @@ ${MY_GIT_DIR}/shell/my_warp.sh --lib <LIB> <action> [args]
 | `-s` | Lint with ShellCheck |
 | `-b [regex]` | BATS suite, optionally filtered on `@test` names |
 | `-k` | Coverage with kcov |
-| `--doc functions.md` | Regenerate the function reference |
+| `--doc code/functions.md` | Regenerate the function reference |
 | `--list-libs` | List the installed libraries |
 | `-h` | Help |
 
 ## Documentation (base)
 
-- The doc markers above each function of `lib_<LIB>.sh` are the source of truth.
-- After any marker change, run `--doc functions.md` and commit the result. A test of the suite fails when the committed file drifts.
-- Read `functions.md` before calling, editing or testing a function.
+- The doc markers above each function of `code/lib_<LIB>.sh` are the source of truth.
+- After any marker change, run `--doc code/functions.md` and commit the result. A test of the suite fails when the committed file drifts.
+- `--doc` writes the path it is given, relative to the directory you run it from: from the root of the library, the target is `code/functions.md`.
+- Read `code/functions.md` before calling, editing or testing a function.
 - `README.md` explains how to use the library, not how the code works.
 
 ## Testing (base)
@@ -100,7 +104,7 @@ ${MY_GIT_DIR}/shell/my_warp.sh --lib <LIB> <action> [args]
 - Remove a function → remove the tests that only covered it.
 - Tests never reach a live network: mock `_curl` and external binaries through function overrides or `PATH`.
 - Tests write only to `$BATS_TEST_TMPDIR`.
-- Coverage minimum: **80%**.
+- Coverage minimum: **80%**, the `target` of the Codecov project status in `.codecov.yml`; `-k` enforces no threshold and exits `0` whenever `kcov` ran (`_kcov`).
 
 | Role | Runs |
 |------|------|
@@ -111,6 +115,13 @@ ${MY_GIT_DIR}/shell/my_warp.sh --lib <LIB> <action> [args]
 - A repository that ships `.ansible-lint` or `.yamllint` adds them to its gate: the implementing agent lints the files it changed, the `code_reviewer` lints the whole change. A linter failure is at least a **Major** finding.
 - CI (CircleCI) runs the same gate and uploads coverage to Codecov.
 
+Known limit of this controller, an environment fact and not a green gate: `yq` v4 and `kcov` are not installed.
+
+- Run here, `-b` reports 592 tests of which 589 pass: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`. `-k` cannot start.
+- Both failures are a binary missing, not a regression of the library: the three tests fail on presence, and `--dry-run` does not dodge them since `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN`.
+- The CircleCI pipeline installs `kcov` (`install-kcov`) and the bats packages (`install-bats`) but only *probes* `yq` (`circleci-image-result`): it installs nothing for `yq`, so the two conversion tests pass there only on an image that ships `yq` v4 already.
+- The 80% floor is therefore unproven on this host until `kcov` is installed: with no `-k` run there is no report for the Codecov project status to score, and the owner chose to defer that; read `-b` and `-k` here as an environment report, never as a pass.
+
 ## Git Workflow (base)
 
 - Commit only when asked. Never push.
@@ -120,7 +131,7 @@ ${MY_GIT_DIR}/shell/my_warp.sh --lib <LIB> <action> [args]
 
 ## Code Style (base)
 
-- Conventions: `${MY_GIT_DIR}/agents/rules/shell.md` (naming, doc markers, validation, telemetry, return codes).
+- Conventions: `${MY_GIT_DIR}/agents/rules/05_code_shell.md` (naming, doc markers, validation, telemetry, return codes).
 - Return codes: `0` success, `1` failure, `10` (`ERROR_ARGV`) invalid argument.
 - stdout carries the function result only. Logs go to stderr.
 - Group functions under banner comments: `#` lines spanning the terminal width, section name centred.

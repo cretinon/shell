@@ -34,7 +34,7 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 
 - `-s` lints, `-b` runs the suite `/home/jcre/git/shell/code/bats/tests.bats`, `-k` measures coverage and prints it per file.
 - `-b '<regex>'` narrows the suite to the matching `@test` names. A feature library loaded on top of this one takes the same three commands with its own name after `--lib`.
-- `--lib shell --doc functions.md` regenerates the function reference from the doc markers of the library.
+- `/home/jcre/git/shell/code/my_warp.sh --lib shell --doc code/functions.md`, run from the repository root `/home/jcre/git/shell`, regenerates the function reference from the doc markers of the library into `/home/jcre/git/shell/code/functions.md`.
 - For the suite itself, writing a test and keeping it in step with the code, the skill of the separate `bats` plugin is `/bats:bats`, once that plugin is loaded.
 
 ## Install
