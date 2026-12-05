@@ -1,0 +1,9 @@
+{
+  "plugins": [
+    {
+      "name": "shell",
+      "description": "The shell library from the editor: the my_warp.sh runtime and its orchestration, with a read-only troubleshooting skill",
+      "source": "plugins/shell"
+    }
+  ]
+}
