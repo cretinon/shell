@@ -1,6 +1,6 @@
 ---
 name: troubleshoot
-description: "Diagnose the shell library of the fleet in three steps: run the gate of the repository through my_warp.sh, read the output and the files the run leaves, report that the library exposes no series. Use when my_warp.sh --lib shell -s, -b or -k exits non-zero, when a test fails or a suite aborts in setup(), when the wrapper answers No such LIB or lib file not found, or when a feature library stops loading."
+description: "Diagnose the shell library of the fleet in three steps: run the read-only verify block of the install play, then the gate of the repository through my_warp.sh, read the output and the files the run leaves, report that the library exposes no series. Use when my_warp.sh --lib shell -s, -b or -k exits non-zero, when a test fails or a suite aborts in setup(), when the wrapper answers No such LIB or lib file not found, when the shell plugin or its skill no longer loads, or when a feature library stops loading."
 ---
 
 ## MANDATORY
@@ -20,7 +20,16 @@ Both are read by the step `test` below. Three steps, in this order. Stop at the 
 
 ## 1. test
 
-`shell` deploys no service, but it carries the install play `/home/jcre/git/shell/install/shell.yaml`, which wires the plugin of this repository into ECA and whose `verify` tag proves that registration: its layer-1 proof is the `verify` block of that play and the gate of the repository itself, run through the wrapper, one command at a time, each read for its exit code.
+`shell` deploys no service, but it carries the install play `/home/jcre/git/shell/install/shell.yaml`, which wires the plugin of this repository into ECA and whose `verify` tag proves that registration. That block is layer 1: it reads, never writes, and it runs first.
+
+```shell
+ansible-playbook /home/jcre/git/shell/install/shell.yaml --tags verify
+```
+
+- Green means the configuration of ECA still loads `shell` from `/home/jcre/git/shell`, the marketplace and the manifest still declare it, this `SKILL.md` still carries `name: troubleshoot` and a `description`, and the plugin content still scans inside its band of 20 over a complete scan.
+- Red means one of those drifted, and the `fail_msg` of the run names which. Run the play without `--tags verify` to write the registration back, then restart ECA, since a session loads plugins when its server starts, not when a chat opens. A scan that left the band is never repaired by raising the band: a vendored file, one this fleet did not write, is never edited to silence a finding, and is left as published with the reason recorded beside the gate. A real finding in content this repository owns, this skill included, is repaired where it points and then rescanned. A false positive on owned content is left in place with its reason recorded in `plugins/shell/README.md` beside the gate, and never baselined away, since this repository carries no baseline file.
+
+The second half of this step is the gate of the repository itself, run through the wrapper, one command at a time, each read for its exit code.
 
 ```shell
 /home/jcre/git/shell/code/my_warp.sh --lib {{lib}} -s

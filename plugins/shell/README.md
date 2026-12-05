@@ -9,7 +9,7 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 |------|------|
 | `/home/jcre/git/shell/plugins/shell/.eca-plugin/plugin.json` | the plugin name alone, `shell`, which the loader prefixes the skill with |
 | `/home/jcre/git/shell/plugins/shell/eca.json` | no MCP server (`"mcpServers": {}`) and no pre-approval entry: this plugin ships files, not a server |
-| `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/` | diagnose the gate: `-s`, `-b` and `-k` through the wrapper, the output of the run, then the answer "no series" |
+| `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/` | diagnose the gate: layer 1 through `ansible-playbook /home/jcre/git/shell/install/shell.yaml --tags verify`, then `-s`, `-b` and `-k` through the wrapper, the output of the run, then the answer "no series" |
 | `/home/jcre/git/shell/plugins/shell/rules/` | absent: no rule of its own, the fleet-wide `archi` rule covers every file |
 | `/home/jcre/git/shell/plugins/shell/agents/` | absent: the change of a library is reviewed by `code_reviewer`, not by a reviewer of this service |
 | `/home/jcre/git/shell/plugins/shell/hooks/` | absent: no hook |
@@ -39,15 +39,26 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 
 ## Install
 
-Nothing to install: the plugin starts no server, so loading it is a registration.
+Nothing to install: the plugin starts no server, so loading it is the registration `install/shell.yaml` writes.
 
-1. Register this checkout in the ECA configuration, `/home/jcre/.config/eca/config.json`: add `shell` to the `plugins.install` list, and a `shell-local` entry whose `source` is `/home/jcre/git/shell`, the shape `bats-local` already uses. The marketplace manifest `/home/jcre/git/shell/.eca-plugin/marketplace.json` of this repository lists the plugin with `source: plugins/shell`.
+1. Run the play of this repository. It registers the plugin in the configuration of ECA, `/home/jcre/.config/eca/config.json`, or under `XDG_CONFIG_HOME` when that variable is set: the source `shell-local` at `/home/jcre/git/shell`, and `shell` in `plugins.install`. The marketplace manifest `/home/jcre/git/shell/.eca-plugin/marketplace.json` of this repository lists the plugin with `source: plugins/shell`.
+
+```shell
+ansible-playbook /home/jcre/git/shell/install/shell.yaml
+```
+
 2. Restart ECA: a session loads its plugins when its server starts, not when a chat opens.
-3. Check: `/shell:troubleshoot` answers.
+3. Check: `ansible-playbook /home/jcre/git/shell/install/shell.yaml --tags verify` prints its recap with `failed=0`, and `/shell:troubleshoot` answers.
 
 ## Testing
 
-This plugin ships no test of its own. Its content is scanned by `skillspector`, and the gate it documents is the gate of the repository, run from the repository root with the full set before a commit and a PR:
+This plugin ships no test of its own. Layer 1 is the `verify` tag of the play of this repository: it reads the registration, the skill and the static scan of the plugin content, and changes nothing.
+
+```shell
+ansible-playbook /home/jcre/git/shell/install/shell.yaml --tags verify
+```
+
+The gate of the library itself is separate: three commands through the wrapper, run from the repository root with the full set before a commit and a PR:
 
 ```shell
 /home/jcre/git/shell/code/my_warp.sh --lib shell -s
@@ -58,3 +69,5 @@ This plugin ships no test of its own. Its content is scanned by `skillspector`, 
 `/home/jcre/git/shell/AGENTS.md` says an implementing agent runs `-s` and `-b '<regex>'` on its own tests, and the `code_reviewer` sub-agent runs the whole gate. CI runs the same three, and the coverage floor of 80% is set in `/home/jcre/git/shell/.codecov.yml`.
 
 `yq` v4 and `kcov` are not installed on this controller, so `-b` reports three failures on binary presence and `-k` exits `1` before it starts. That is an environment gap, stated in `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/SKILL.md`, not a regression of the library.
+
+The static scan of this plugin content is part of layer 1, and one finding of it is accepted, with its reason recorded here rather than edited away: `AS3` `Agent Snooping` / `Skill Enumeration` (`MEDIUM`, confidence 0.8) matches the path of this plugin's own `troubleshoot` skill, written in prose in the paragraph above. It enumerates no skills directory and reads no peer's file, so it is left in place.
