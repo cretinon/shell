@@ -1,0 +1,102 @@
+---
+- name: Register the plugin of the shell library on the controller
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    shell_account: "{{ lookup('ansible.builtin.env', 'USER') }}"
+    shell_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+    eca_home: "{{ shell_home }}"
+    eca_config_dir: "{{ (lookup('ansible.builtin.env', 'XDG_CONFIG_HOME') or (eca_home ~ '/.config')) }}/eca"
+    eca_config: "{{ eca_config_dir }}/config.json"
+    eca_seed_config: "{{ eca_home }}/git/emacs/conf/eca/config.json"
+    eca_source_name: shell-local
+    eca_plugin: shell
+    eca_repository_root: "{{ (playbook_dir ~ '/..') | realpath }}"
+    eca_plugin_root: "{{ eca_repository_root }}/plugins/shell"
+    eca_skill: troubleshoot
+    eca_skillspector_bin: "{{ eca_home }}/.local/bin/skillspector"
+    eca_scan_target: "{{ eca_plugin_root }}"
+    eca_scan_max_score: 20
+  tasks:
+    - name: Require the account that runs this play
+      ansible.builtin.assert:
+        that:
+          - shell_account | length > 0
+          - shell_account != 'root'
+          - shell_home is search('^/')
+          - shell_home != '/root'
+        fail_msg: >-
+          USER reads `{{ shell_account | default('nothing') }}` and HOME reads
+          `{{ shell_home | default('nothing') }}`: this play registers the plugin of the
+          account that runs ECA in the configuration of that account, and it wires nothing
+          into /root. Run it as that account.
+        quiet: true
+
+    - name: Register the plugin in the configuration of ECA
+      ansible.builtin.include_tasks: tasks/register_plugin.yaml
+
+    - name: Report what this play wired
+      ansible.builtin.debug:
+        msg:
+          - "plugin: {{ eca_plugin }} from {{ eca_plugin_root }}, registered in {{ eca_config }}"
+          - "skill: {{ eca_plugin_root }}/skills/{{ eca_skill }}/SKILL.md, reached as `{{ eca_plugin }}:{{ eca_skill }}`"
+          - "nothing is installed and no file is deployed: the library runs from {{ eca_repository_root }}/code"
+          - "restart ECA for the plugin to load"
+      when: not ansible_check_mode
+
+    - name: Read the skill of the plugin
+      ansible.builtin.stat:
+        path: "{{ eca_plugin_root }}/skills/{{ eca_skill }}/SKILL.md"
+      register: eca_verify_skill
+      tags: verify
+
+    - name: Check the registration and the static scan of the plugin
+      ansible.builtin.include_tasks: tasks/verify_plugin.yaml
+      tags: verify
+
+    - name: Require the skill of the plugin to declare its name
+      ansible.builtin.assert:
+        that:
+          - eca_verify_skill.stat.exists | default(false)
+          - "lookup('ansible.builtin.file', eca_plugin_root ~ '/skills/' ~ eca_skill ~ '/SKILL.md') is search('(?m)^name: ' ~ eca_skill ~ '$')"
+          - "lookup('ansible.builtin.file', eca_plugin_root ~ '/skills/' ~ eca_skill ~ '/SKILL.md') is search('(?m)^description:')"
+        fail_msg: >-
+          {{ eca_plugin_root }}/skills/{{ eca_skill }}/SKILL.md is missing, or it does not
+          declare `name: {{ eca_skill }}` and a `description`: the plugin hands an agent no
+          procedure, and a name that differs from the directory leaves the skill unreachable.
+        success_msg: >-
+          {{ eca_plugin_root }}/skills/{{ eca_skill }}/SKILL.md declares `{{ eca_skill }}` and
+          a description, reached as `{{ eca_plugin }}:{{ eca_skill }}`
+      when: not ansible_check_mode
+      tags: verify
+
+    - name: Read the server declaration of the plugin and the marketplace of this repository
+      ansible.builtin.set_fact:
+        eca_verify_plugin_config: >-
+          {{ lookup('ansible.builtin.file', eca_plugin_root ~ '/eca.json') | from_json }}
+        eca_verify_marketplace_plugins: >-
+          {{ (lookup('ansible.builtin.file', eca_repository_root ~ '/.eca-plugin/marketplace.json')
+             | from_json).get('plugins', []) }}
+      when: not ansible_check_mode
+      tags: verify
+
+    - name: Report a marketplace that declares this plugin alone, serving no server
+      ansible.builtin.assert:
+        that:
+          - eca_verify_marketplace_plugins | length == 1
+          - eca_verify_marketplace_plugins | map(attribute='name') | list == [eca_plugin]
+          - (eca_verify_plugin_config.get('mcpServers') | default({}, true)) | length == 0
+        fail_msg: >-
+          {{ eca_repository_root }}/.eca-plugin/marketplace.json declares
+          `{{ eca_verify_marketplace_plugins | to_json }}`, where this repository ships one
+          plugin named `{{ eca_plugin }}`, and
+          {{ eca_plugin_root }}/eca.json starts
+          `{{ eca_verify_plugin_config.get('mcpServers') | default({}, true) | length }}`
+          server(s), where the shell library is a file of this repository driven through
+          my_warp.sh and has no server to launch.
+        success_msg: >-
+          the marketplace declares `{{ eca_plugin }}` alone, from
+          plugins/{{ eca_plugin }}, and {{ eca_plugin_root }}/eca.json starts no server
+      when: not ansible_check_mode
+      tags: verify

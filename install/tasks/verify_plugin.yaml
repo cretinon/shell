@@ -1,0 +1,205 @@
+---
+- name: Read the configuration of ECA
+  ansible.builtin.stat:
+    path: "{{ eca_config }}"
+  register: eca_verify_config_file
+  tags: verify
+
+- name: Read the static scan of the plugin content
+  ansible.builtin.command:
+    argv:
+      - "{{ eca_skillspector_bin }}"
+      - scan
+      - "{{ eca_scan_target }}"
+      - --no-llm
+      - --format
+      - json
+  register: eca_verify_scan
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: verify
+
+- name: Check the registration of the plugin in the configuration of ECA
+  tags: verify
+  block:
+    - name: Read the configuration of ECA
+      ansible.builtin.set_fact:
+        eca_verify_config: >-
+          {{ (lookup('ansible.builtin.file', eca_config) | from_yaml | default({}, true))
+             if eca_verify_config_file.stat.exists | default(false) else {} }}
+
+    - name: Read the marketplace of this repository
+      ansible.builtin.set_fact:
+        eca_verify_marketplace: >-
+          {{ lookup('ansible.builtin.file', eca_repository_root ~ '/.eca-plugin/marketplace.json') | from_yaml | default({}, true) }}
+
+    - name: Read the manifest of the plugin
+      ansible.builtin.stat:
+        path: "{{ eca_plugin_root }}/.eca-plugin/plugin.json"
+      register: eca_verify_manifest
+      tags: verify
+
+    - name: Note the name the manifest of the plugin carries
+      ansible.builtin.set_fact:
+        eca_verify_manifest_json: >-
+          {{ (lookup('ansible.builtin.file', eca_plugin_root ~ '/.eca-plugin/plugin.json') | from_json | default({}, true))
+             if eca_verify_manifest.stat.exists | default(false) else {} }}
+      tags: verify
+
+    - name: Note the plugin sources the configuration declares
+      ansible.builtin.set_fact:
+        eca_verify_plugins: >-
+          {{ (eca_verify_config.get('plugins') if eca_verify_config is mapping else {}) | default({}, true) }}
+
+    - name: Note the registration the configuration carries
+      ansible.builtin.set_fact:
+        eca_verify_install: >-
+          {{ (eca_verify_plugins.get('install') if eca_verify_plugins is mapping else []) | default([], true) }}
+        eca_verify_source: >-
+          {{ (eca_verify_plugins.get(eca_source_name) if eca_verify_plugins is mapping else {}) | default({}, true) }}
+
+    - name: Resolve the source the configuration registers
+      ansible.builtin.set_fact:
+        eca_verify_source_path: >-
+          {{ ((eca_verify_source.get('source', '') if eca_verify_source is mapping else '') | default('', true) | string)
+             | replace('${env:HOME}', eca_home) | regex_replace('/+$', '') }}
+
+    - name: Note the scan the plugin content answered
+      ansible.builtin.set_fact:
+        eca_verify_scan_json: >-
+          {{ (eca_verify_scan.stdout | default('', true) | trim | from_json | default({}, true))
+             if (eca_verify_scan.stdout | default('', true) | trim) is search('^\{')
+             else {} }}
+
+    - name: Note the marketplace entry that loads the plugin
+      ansible.builtin.set_fact:
+        eca_verify_marketplace_entry: >-
+          {{ eca_verify_marketplace.get('plugins') | default([])
+             | selectattr('name', 'equalto', eca_plugin)
+             | selectattr('source', 'defined')
+             | selectattr('source', 'equalto', 'plugins/' ~ eca_plugin) | list }}
+
+    - name: Require the configuration of ECA to load this plugin
+      ansible.builtin.assert:
+        that:
+          - eca_verify_config_file.stat.exists | default(false)
+          - eca_verify_config is mapping
+          - eca_verify_plugins is mapping
+          - eca_verify_source is mapping
+          - eca_verify_source_path == eca_repository_root
+          - eca_plugin in eca_verify_install
+          - eca_verify_manifest.stat.exists | default(false)
+          - eca_verify_manifest_json.get('name') == eca_plugin
+          - eca_verify_marketplace_entry | length == 1
+          - eca_verify_scan.rc | default(1) == 0
+          - eca_verify_scan_json.get('execution_successful', false) | bool
+          - eca_verify_scan_json.get('risk_assessment', {}).get('score', 999) | int <= eca_scan_max_score | int
+          - eca_verify_scan_json.get('analysis_completeness', {}).get('is_complete', false) | bool
+          - eca_verify_scan_json.get('analysis_completeness', {}).get('partially_inspected_files', 1) | int == 0
+          - eca_verify_scan_json.get('analysis_completeness', {}).get('entirely_uninspected_files', 1) | int == 0
+        fail_msg: >-
+          {{ eca_config }} does not load {{ eca_plugin }} from {{ eca_repository_root }}: it
+          declares plugins.{{ eca_source_name }} as
+          `{{ eca_verify_source | default({}) | to_json }}` and plugins.install as
+          `{{ eca_verify_install | default([]) | to_json }}`, while the marketplace declares
+          `{{ eca_verify_marketplace.get('plugins') | default([]) | to_json }}`: this play
+          requires that marketplace to hold one entry named `{{ eca_plugin }}` with
+          `source: plugins/{{ eca_plugin }}`.
+          {{ eca_plugin_root }}/.eca-plugin/plugin.json declares
+          `{{ eca_verify_manifest_json.get('name', 'nothing') if eca_verify_manifest_json is mapping else 'not an object' }}`.
+          The static scan of {{ eca_scan_target }} exits
+          {{ eca_verify_scan.rc | default('nothing') }} and scores
+          {{ eca_verify_scan_json.get('risk_assessment', {}).get('score', 'nothing') }}
+          ({{ eca_verify_scan_json.get('risk_assessment', {}).get('recommendation', 'nothing') }})
+          with the findings
+          `{{ eca_verify_scan_json.get('issues', []) | map(attribute='finding') | list | to_json }}`,
+          against a band of {{ eca_scan_max_score }}.
+          Its coverage is
+          {{ eca_verify_scan_json.get('analysis_completeness', {}).get('coverage_percent', 'nothing') }} %, with
+          {{ eca_verify_scan_json.get('analysis_completeness', {}).get('partially_inspected_files', 'nothing') }}
+          partial and
+          {{ eca_verify_scan_json.get('analysis_completeness', {}).get('entirely_uninspected_files', 'nothing') }}
+          uninspected, naming
+          `{{ eca_verify_scan_json.get('analysis_completeness', {}).get('ledger_exceptions', []) | map(attribute='path') | list | to_json }}`
+          for
+          `{{ eca_verify_scan_json.get('analysis_completeness', {}).get('ledger_exceptions', []) | map(attribute='reason_code') | list | to_json }}`:
+          a scan that leaves a file unread is not a clean scan, whatever it scores.
+          Run this play without `--tags verify` to write the registration, then restart ECA:
+          a session loads plugins when its server starts, not when a chat opens. For a
+          finding, run `{{ eca_skillspector_bin }} scan {{ eca_scan_target }} --no-llm` and
+          read it, or install the scanner with the skillspector service.
+        success_msg: >-
+          {{ eca_config }} loads {{ eca_plugin }} from {{ eca_repository_root }}, its manifest
+          {{ eca_plugin_root }}/.eca-plugin/plugin.json names
+          `{{ eca_verify_manifest_json.get('name', 'nothing') }}`, and its content scans
+          {{ eca_verify_scan_json.get('risk_assessment', {}).get('score') }}
+          against a band of {{ eca_scan_max_score }} with the accepted findings
+          `{{ eca_verify_scan_json.get('issues', []) | map(attribute='id') | list | to_json }}`,
+          over a complete scan of
+          {{ eca_verify_scan_json.get('analysis_completeness', {}).get('coverage_percent', 'nothing') }} % of
+          its files:
+          restart ECA to pick the plugin up
+      when: not ansible_check_mode
+  rescue:
+    - name: Report the plugin that does not reach ECA
+      ansible.builtin.fail:
+        msg: >-
+          {{ eca_config }} cannot be read as the configuration that loads {{ eca_plugin }} from
+          {{ eca_repository_root }}, or that marketplace does not declare it
+          ({{ ansible_failed_result.msg | default('see the task output') }}).
+          Run this play without `--tags verify` to seed and register the file, then restart ECA.
+
+- name: Find the skills of the plugin
+  ansible.builtin.find:
+    paths: "{{ eca_plugin_root }}/skills"
+    patterns: "SKILL.md"
+    recurse: true
+    file_type: file
+  register: eca_verify_skill_files
+  tags: verify
+
+- name: Require no skill of the plugin to carry a positional placeholder
+  ansible.builtin.assert:
+    that:
+      - "lookup('ansible.builtin.file', item.path) is not search('\\\\$1|\\\\$ARGS|\\\\$ARGUMENTS')"
+    fail_msg: >-
+      {{ item.path }} carries a positional placeholder ($1, $ARGS or $ARGUMENTS). ECA refuses
+      a SKILL.md that mixes a named placeholder with a positional one and drops the whole
+      skill with `Cannot mix positional ($1/$ARGS) and named arguments`, so the skill never
+      loads and this play stays green over an invisible skill: write every placeholder in
+      the named form.
+    success_msg: >-
+      the {{ eca_verify_skill_files.matched }} skill file(s) of {{ eca_plugin_root }} carry
+      named placeholders only
+    quiet: true
+  loop: "{{ eca_verify_skill_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  tags: verify
+
+- name: Find the agents of the plugin
+  ansible.builtin.find:
+    paths: "{{ eca_plugin_root }}/agents"
+    patterns: "*.md"
+    file_type: file
+  register: eca_verify_subagent_files
+  tags: verify
+
+- name: Require no agent of the plugin to take an id ECA keeps for its built-ins
+  ansible.builtin.assert:
+    that:
+      - "lookup('ansible.builtin.file', item.path) is not search('(?m)^name: (general|explorer)$')"
+    fail_msg: >-
+      {{ item.path }} declares `name: general` or `name: explorer`. ECA 0.177.0 keeps those
+      ids for its built-in sub-agents and wins over a plugin agent of the same id, so this
+      agent is silently unreachable however its file is written: give the agent an id of its
+      own and keep the prompt.
+    success_msg: >-
+      the {{ eca_verify_subagent_files.matched }} agent file(s) of {{ eca_plugin_root }} take
+      an id ECA does not keep for its built-ins
+    quiet: true
+  loop: "{{ eca_verify_subagent_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  tags: verify
