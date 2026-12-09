@@ -1,143 +1,106 @@
 # AGENTS.md — shell
 
-> Base file of every shell project. A project file inherits it with `LIB="<name>"`. Sections marked **(base)** apply to every library. The other sections describe `shell` itself.
+This file governs this repository and is the base file of every shell project: a project file inherits it by setting `LIB` to the name of its own library. Sections marked **(base)** apply to every library of the fleet; the others describe this repository alone.
 
-## Project Overview
+## Project Overview (base)
 
-- `shell` is the foundation of the bash libraries: the orchestrator `code/my_warp.sh` and the runtime library `code/lib_shell.sh`.
-- Feature libraries (`mcp`, `storm`, `tofu`...) live in sibling projects and load on top of it.
-- `code/my_warp.sh`:
-  1. loads `${HOME}/conf/my_warp.conf`
-  2. sources `code/lib_shell.sh`
-  3. loads the installed libraries
-  4. parses the CLI and runs the requested action
-- A library is discovered when `${MY_GIT_DIR}/<lib>/code/lib_<lib>.sh` exists, the flat `${MY_GIT_DIR}/<lib>/lib_<lib>.sh` staying the fallback for a library not yet migrated (`_lib_file`).
+- The foundation of the bash libraries of this fleet: the orchestrator `code/my_warp.sh` and the runtime library `code/lib_shell.sh`.
+- Feature libraries live in sibling projects and load on top of it; each keeps its domain code in a library file named after its project and runs it through the same wrapper.
+- The orchestrator loads the configuration of the account, sources the base library, loads the installed libraries, then parses the CLI and runs the requested action.
+- A library is discovered under the fleet directory as its `code/` library file, with a flat file at the project root kept as the fallback for one not yet migrated.
 
 ## Project Layout
 
 | Path | Edit it to... |
 |------|---------------|
-| `code/my_warp.sh` | change the orchestrator: conf loading, global defaults |
+| `code/my_warp.sh` | change the orchestrator: configuration loading, global defaults, dispatch |
 | `code/lib_shell.sh` | change a runtime helper |
 | `code/bats/tests.bats` | change the tests |
-| `plugins/shell/` | change the ECA plugin: its skill and its manifest |
+| `plugins/shell/skills/troubleshoot/` | change the three-step diagnosis |
+| `plugins/shell/rules/code_shell.md` | change the constraint every shell file of the fleet is held to |
+| `plugins/shell/rules/code_general_coding_rules.md` | change the rule every code file of the fleet is held to |
 | `install/shell.yaml` | change how the plugin is registered on the controller |
-| `README.md` | document installation and usage for users |
+| `code/functions.md` | never: it is generated from the doc markers, and a test fails when it drifts |
 
-- Generated, never edited by hand: `code/functions.md`.
-- Helper families of `code/lib_shell.sh`:
-  - runtime: telemetry, logging, validation
-  - data: JSON/YAML, arrays, strings, time
-  - integration: git and GitHub, HTTP, network
-  - orchestration: option parsing, usage, test harness, TUI
-- `code/functions.md` lists every function.
-
-## Invariants
-
-- **Library-agnostic**: `code/lib_shell.sh` holds no domain logic. Domain code belongs to a feature library.
-- **AGENTS.md is read-only for agents**: agents never modify an `AGENTS.md` file unless the user explicitly asks.
+- Helper families of `code/lib_shell.sh`: runtime (telemetry, logging, validation), data (JSON and YAML, arrays, strings, time), integration (git, HTTP, network), orchestration (option parsing, usage, test harness, terminal UI).
 
 ## Prerequisites (base)
 
-- `bash` 5 or later, `jq`, `yq` v4
-- `bats` with `bats-support`, `bats-assert`, `bats-file`: `bats/install/bats.yaml`
-- `shellcheck`, `kcov`
-- `MY_GIT_DIR` set, `${HOME}/conf/my_warp.conf` present
-- This controller carries `yq` v4 and `kcov` because `bats/install/bats.yaml` installs them: see the prerequisite under Testing.
+- `bash` 5 or later, `jq`, and `yq` v4 as the release asset, never the distribution package that wraps `jq`.
+- `bats` with `bats-support`, `bats-assert` and `bats-file`, plus `shellcheck` and `kcov`: the play of the `bats` repository installs all of them on this controller.
+- `MY_GIT_DIR` set to the directory that holds the checkouts, and the configuration file of the account present.
+
+## Commands (base)
+
+```shell
+./code/my_warp.sh --lib shell -s
+./code/my_warp.sh --lib shell -b
+./code/my_warp.sh --lib shell -k
+./code/my_warp.sh --doc code/functions.md
+./code/my_warp.sh --list-libs
+```
+
+- Every command goes through the wrapper. Never call `shellcheck`, `bats` or `kcov` directly.
+- `-s` lints with ShellCheck, `-b` runs the suite with an optional regex on the test names, `-k` measures coverage, and `--list-libs` names the libraries the host carries.
+- `--doc` writes the reference from the doc markers, at the path it is given relative to the directory it runs from: from the root of the library, the target is `code/functions.md`.
 
 ## Configuration (base)
 
-- Precedence: environment > `<LIB>/conf/<LIB>.conf` > default.
-- A library auto-loads and exports its own conf when a variable is unset.
-- Secrets come from the environment or a git-ignored conf, never from the code.
+- Precedence: the environment, then the configuration file of the library, then the default.
+- A library auto-loads and exports its own configuration when a variable is unset.
+- Secrets come from the environment or a git-ignored configuration file, never from the code.
 
-Runtime variables:
-
-| Variable | Default | Purpose |
+| Variable | Read by | Purpose |
 |----------|---------|---------|
-| `MY_GIT_DIR` | from conf | Base directory of the repositories |
-| `VERBOSE` | `false` | Step-by-step logs |
-| `DEBUG` | `false` | Trace logs |
-| `YUBIKEY` | from conf | A YubiKey is available |
-| `CURL_TIMEOUT` | `10` | Bound of every `_curl` request, in seconds |
-
-- `CURL_TIMEOUT`: a request that reaches it fails with return code `28` and logs `CURL_TIMEOUT: timeout after <n>s` (`code/lib_shell.sh:2684`).
+| `MY_GIT_DIR` | `code/my_warp.sh` | the directory of the checkouts, from which a library is discovered |
+| `VERBOSE` | the logging helpers | step-by-step logs |
+| `DEBUG` | the logging helpers | trace logs |
+| `CURL_TIMEOUT` | the HTTP helpers | the bound of one request; reaching it returns a timeout status and logs the duration |
 
 ## External Access
 
 | Component | Reaches | Through |
 |-----------|---------|---------|
-| `_curl` | any URL the caller gives | `curl` |
-| `_git_issue_*`, `_git_issue_count` | GitHub REST API | `_curl` |
+| the HTTP helpers | any URL the caller gives | `curl`, bounded by the timeout variable |
+| the git helpers | the GitHub REST API | the HTTP helpers |
+| the plugin of this repository | nothing | no server is declared, and no skill calls an endpoint |
 
 - Nothing runs on the network unless a caller asks for it.
 
-## Commands (base)
-
-Every command goes through the wrapper. Never call `shellcheck`, `bats` or `kcov` directly.
-
-```shell
-${MY_GIT_DIR}/shell/code/my_warp.sh --lib <LIB> <action> [args]
-```
-
-| Option | Action |
-|--------|--------|
-| `-s` | Lint with ShellCheck |
-| `-b [regex]` | BATS suite, optionally filtered on `@test` names |
-| `-k` | Coverage with kcov |
-| `--doc code/functions.md` | Regenerate the function reference |
-| `--list-libs` | List the installed libraries |
-| `-h` | Help |
-
-## Documentation (base)
-
-- The doc markers above each function of `code/lib_<LIB>.sh` are the source of truth.
-- After any marker change, run `--doc code/functions.md` and commit the result. A test of the suite fails when the committed file drifts.
-- `--doc` writes the path it is given, relative to the directory you run it from: from the root of the library, the target is `code/functions.md`.
-- Read `code/functions.md` before calling, editing or testing a function.
-- `README.md` explains how to use the library, not how the code works.
-
 ## Testing (base)
 
-- Add a function → test its nominal path and every error branch.
-- Change a function → update its tests in the same change.
-- Remove a function → remove the tests that only covered it.
-- Tests never reach a live network: mock `_curl` and external binaries through function overrides or `PATH`.
-- Tests write only to `$BATS_TEST_TMPDIR`.
-- Coverage minimum: **80%**, the `target` of the Codecov project status in `.codecov.yml`; `-k` enforces no threshold and exits `0` whenever `kcov` ran (`_kcov`).
+- The gate is `-s`, then `-b`, then `-k`, and every exit code must be `0`. It runs before any commit, any pull request and any task completion.
+- Add a function and test its nominal path and every error branch; change one and update its tests in the same change; remove one and remove the tests that only covered it.
+- Tests never reach a live network: mock the HTTP helper and the external binaries through function overrides or the path. Tests write only to the per-test temporary directory.
+- Coverage floor: **80%**, which is the target of the project status in `.codecov.yml`; `-k` itself enforces no threshold and exits `0` whenever the tool ran.
+- CI runs the same gate and uploads the coverage report.
 
 | Role | Runs |
 |------|------|
-| Implementing agent | `-s`, and `-b '<regex>'` on its own tests only |
-| `code_reviewer` | Full gate: `-s` → `-b` → `-k`, every exit code `0` |
+| Implementing agent | `-s`, and `-b` with a regex on its own test names only |
+| `code_reviewer` | the full gate, `-s` then `-b` then `-k` |
 
-- The full gate runs before any commit, PR or task completion.
-- A repository that ships `.ansible-lint` or `.yamllint` adds them to its gate: the implementing agent lints the files it changed, the `code_reviewer` lints the whole change. A linter failure is at least a **Major** finding.
-- CI (CircleCI) runs the same gate and uploads coverage to Codecov.
+- A repository that ships a linter configuration adds it to its gate: the implementing agent lints the files it changed, the reviewer lints the whole change, and a linter failure is at least a Major finding.
 
-Prerequisite of this controller: `yq` v4.42.1 and `kcov` (`43+dfsg-1+b4`) are installed by `bats/install/bats.yaml`, which removes Debian's `yq` (a `jq` wrapper) first. With that play applied the gate is complete here: `-s` exits `0`, `-b` reports 592 tests of which 592 pass, and `-k` exits `0` with `my_warp.sh 100.00%` and `lib_shell.sh 96.45%`.
+## Code Style (base)
 
-- On a machine where that play has not run, `-b` still fails its three binary-presence tests: `_json_2_yaml` and `_yaml_2_json` answer `yq not found`, `_kcov` answers `kcov not found`, and `-k` cannot start.
-- Those three fail on the presence of a binary, not on a regression of the library: `--dry-run` does not dodge them since `_kcov` tests `_installed "kcov"` before it looks at `DRY_RUN`.
-- The CircleCI pipeline installs `kcov` (`install-kcov`) and the bats packages (`install-bats`) but only *probes* `yq` (`circleci-image-result`): it installs nothing for `yq`, so the two conversion tests pass there only on an image that ships `yq` v4 already. The play of the `bats` repository is what provides it here.
-- The 80% floor is Codecov's alone: `-k` exits `0` with the figures above, whatever that score is, and Codecov scores the report the CI `run-kcov` step uploads against the `target` of `.codecov.yml`.
+- `code/lib_shell.sh` holds no domain logic: domain code belongs to a feature library.
+- Return codes: `0` success, `1` failure, `10` an invalid argument. stdout carries the function result only, and logs go to stderr.
+- Group functions under banner comments, one section name centred.
+- The doc markers above each function are the source of truth: regenerate the reference after any marker change. Read it before calling, editing or testing a function.
+- A comment is not written inside a function, and code is never explained in prose: a markdown file says how to use the thing.
+- Lint exemptions are added by the code owner only.
+- Temporary files go under the shared temporary directory of the fleet, never inside a repository.
 
 ## Git Workflow (base)
 
 - Commit only when asked. Never push.
 - Stage only the files of the change. No `git add .`.
-- Write a why-focused commit message.
-- Never amend, force-push or rewrite history.
-
-## Code Style (base)
-
-- Conventions: `${MY_GIT_DIR}/agents/rules/05_code_shell.md` (naming, doc markers, validation, telemetry, return codes).
-- Return codes: `0` success, `1` failure, `10` (`ERROR_ARGV`) invalid argument.
-- stdout carries the function result only. Logs go to stderr.
-- Group functions under banner comments: `#` lines spanning the terminal width, section name centred.
-- Lint exemptions (`# no _shellcheck`) are added by the code owner only.
-- Temp files go under `/tmp/ECA` (`mkdir -p /tmp/ECA` first), never inside a repository.
+- Write a why-focused commit message, and never amend, force-push or rewrite history.
+- An `AGENTS.md` is read-only for an agent: it changes only on the owner's explicit instruction.
 
 ## Open Issues
 
-See the open issues of the repository on GitHub.
+- On a host where the `bats` play has not run, three tests fail on the presence of a binary rather than on a regression of the library, and the coverage run cannot start. A preview does not dodge them, since the tool is probed before the dry-run flag is read.
+- The coverage floor lives in the CI provider alone: the local run reports the figures and always exits `0` when the tool ran, so a green local gate is not a coverage pass.
+- The orchestrator loads the libraries from the directory the account configures, so a checkout outside that directory is invisible to it.
