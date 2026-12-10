@@ -11,7 +11,7 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 | `/home/jcre/git/shell/plugins/shell/eca.json` | no MCP server (`"mcpServers": {}`) and no pre-approval entry: this plugin ships files, not a server |
 | `/home/jcre/git/shell/plugins/shell/skills/troubleshoot/` | diagnose the gate: layer 1 through `ansible-playbook /home/jcre/git/shell/install/shell.yaml --tags verify`, then `-s`, `-b` and `-k` through the wrapper, the output of the run, then the answer "no series" |
 | `/home/jcre/git/shell/plugins/shell/rules/` | the coding rules every agent follows: `code_general_coding_rules.md` path-scoped to `**` and `code_shell.md` to `**.sh`, both with `enforce: modify`, so ECA loads them before an edit |
-| `/home/jcre/git/shell/plugins/shell/agents/` | absent: the change of a library is reviewed by `code_reviewer`, not by a reviewer of this service |
+| `/home/jcre/git/shell/plugins/shell/agents/shell-reviewer.md` | `shell-reviewer`, a read-only reviewer of a library change against the shell rules; the gate itself belongs to `code_reviewer` |
 | `/home/jcre/git/shell/plugins/shell/hooks/` | absent: no hook |
 
 ## What it hands an agent
@@ -20,7 +20,8 @@ It is for the owner and the agents who change a bash library of the fleet: this 
 - The wrapper: `/home/jcre/git/shell/code/my_warp.sh`, the only entry point — `/home/jcre/git/shell/code/lib_shell.sh`, `bats`, `shellcheck` and `kcov` are never called directly.
 - The gate: three commands in a fixed order, every exit code `0` on this controller now that `/home/jcre/git/bats/install/bats.yaml` has installed `yq` v4 and `kcov`; where that play has not run, `-b` reports three failures and `-k` exits `1` for their absence.
 - The procedure: `troubleshoot`, which reads a non-zero exit of those three.
-- The coding rules, copied from `/home/jcre/git/agents/rules/05_code_general_coding_rules.md` and `/home/jcre/git/agents/rules/05_code_shell.md` into `plugins/shell/rules/`: ECA loads a path-scoped rule before any agent or sub-agent edits a matching file, so the rules reach a coding turn even when no agent reads that directory.
+- The coding rules, the copy of record of the rules every shell file of the fleet is held to, at `plugins/shell/rules/code_general_coding_rules.md` and `plugins/shell/rules/code_shell.md`: ECA loads a path-scoped rule before any agent or sub-agent edits a matching file, so the rules reach a coding turn even when no agent reads that directory.
+- The reviewer: `shell-reviewer`, which reads a library change against those rules and reports findings by severity, and never edits a file nor runs the gate.
 
 ## Usage
 

@@ -17,6 +17,7 @@ This file governs this repository and is the base file of every shell project: a
 | `code/lib_shell.sh` | change a runtime helper |
 | `code/bats/tests.bats` | change the tests |
 | `plugins/shell/skills/troubleshoot/` | change the three-step diagnosis |
+| `plugins/shell/agents/shell-reviewer.md` | change what the read-only reviewer checks, or its severity table |
 | `plugins/shell/rules/code_shell.md` | change the constraint every shell file of the fleet is held to |
 | `plugins/shell/rules/code_general_coding_rules.md` | change the rule every code file of the fleet is held to |
 | `install/shell.yaml` | change how the plugin is registered on the controller |
