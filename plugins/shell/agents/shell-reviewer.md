@@ -10,6 +10,15 @@ disabledTools:
   - bg_job
   - task
   - spawn_agent
+  - github
+  - ansible
+  - ansible-know
+  - redis
+  - redis-docs
+  - victoria_logs
+  - victoria_metrics
+  - graphify
+  - skillspector
 ---
 
 # shell reviewer
