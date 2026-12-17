@@ -671,7 +671,7 @@ _gpg_bin () {
 # return: `10` (`ERROR_ARGV`) — `$2` empty, `$1` missing/not a file, or no usable `gpg` binary
 # return: `1` — GnuPG could not decrypt (wrong/refused passphrase, missing key, corrupt file)
 _gpg_decrypt () {
-    _func_start "$@"
+    _func_start ""
 
     local __file="${1:-}"
     local __dest="${2:-}"
@@ -713,7 +713,7 @@ _gpg_decrypt () {
 # return: `10` (`ERROR_ARGV`) — `$2` empty, `$1` missing/not a file, or no usable `gpg` binary
 # return: `1` — GnuPG could not encrypt (passphrase refused, cancelled, ...)
 _gpg_encrypt () {
-    _func_start "$@"
+    _func_start ""
 
     local __file="${1:-}"
     local __dest="${2:-}"
