@@ -3,13 +3,15 @@
 # shellcheck source=/dev/null
 
 # my_menu.sh : whiptail menu over every install/*.yaml playbook of the repositories under
-# $MY_GIT_DIR, run with no argument (`./code/my_menu.sh`).
+# $MY_GIT_DIR, and over the git work trees of $MY_GIT_DIR, run with no argument (`./code/my_menu.sh`).
 #
-# The top screen offers RUN ALL, one entry per repository and Quit; the screen of a repository
-# offers its RUN ALL, one entry per play of its install/*.yaml and Back. Each play runs from the
-# root of its repository with the fleet inventory (`MY_MENU_INVENTORY`, `$MY_GIT_DIR/ansible_hosts`
-# by default) and is drawn in a gauge; a failure never stops the run, the failed plays are counted
-# and reported once at the end.
+# The main screen offers Ansible playbooks, git and Quit; Ansible playbooks offers RUN ALL, one
+# entry per repository and Back, and the screen of a repository offers its RUN ALL, one entry per
+# play of its install/*.yaml and Back. Each play runs from the root of its repository with the fleet
+# inventory (`MY_MENU_INVENTORY`, `$MY_GIT_DIR/ansible_hosts` by default) and is drawn in a gauge;
+# a failure never stops the run, the failed plays are counted and reported once at the end.
+# The git screen offers Pull all and Push all: both ask the masked passphrase of ~/.authinfo.gpg,
+# decrypt it through `_gpg_decrypt` for the `machine github.com` credential, and report the counts.
 #
 # Sourcing this file (`. ./code/my_menu.sh`) only defines its functions: the menu is drawn by a
 # direct run.
@@ -27,6 +29,8 @@ source "$MY_GIT_DIR/shell/code/lib_shell.sh"
 
 MY_MENU_INVENTORY="${MY_MENU_INVENTORY:-$MY_GIT_DIR/ansible_hosts}"
 MY_MENU_RETURN=0
+MY_MENU_USER=""
+MY_MENU_TOKEN=""
 
 ####################################################################################################
 ########################################## My Menu #################################################
@@ -202,11 +206,11 @@ _my_menu_repository () {
     _func_end "0" ; return "0"
 }
 
-# call: _my_menu_main ()
-# description: Draws the top level menu until the user quits, running every playbook, the menu of a repository, or leaving.
-# example: `_my_menu_main` — the entry point of a direct run
-# return: `0` — the user quit the menu
-_my_menu_main () {
+# call: _my_menu_playbooks ()
+# description: Draws the Ansible playbooks top level menu until the user goes back, running every playbook, the menu of a repository, or leaving.
+# example: `_my_menu_playbooks` — the Ansible playbooks entry of the main menu
+# return: `0` — the user went back to the main menu
+_my_menu_playbooks () {
     _func_start
 
     local __repos=""
@@ -241,6 +245,200 @@ _my_menu_main () {
             ALL )  _my_menu_run_all ;;
             QUIT ) break ;;
             * )    _my_menu_repository "$__choice" ;;
+        esac
+    done
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_credentials ()
+# description: Asks the masked passphrase of `$HOME/.authinfo.gpg`, decrypts it into a temporary file removed at once, and sets `MY_MENU_USER` and `MY_MENU_TOKEN` from its `machine github.com` entry.
+# example: `_my_menu_credentials` — sets `MY_MENU_USER` and `MY_MENU_TOKEN` for the caller
+# return: `0` — `MY_MENU_USER` and `MY_MENU_TOKEN` hold the login and the token of the github.com entry
+# return: `1` — the passphrase was cancelled, the decryption failed, or the github.com entry is missing
+_my_menu_credentials () {
+    _func_start ""
+
+    local __tmp=""
+    local __pass=""
+    local __entry=""
+
+    MY_MENU_USER=""
+    MY_MENU_TOKEN=""
+
+    if ! __tmp=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; _func_end "1" ; return "1" ; fi
+    rm -f "$__tmp"
+    if ! __pass=$(_tui_input_box "Git" "Passphrase of ~/.authinfo.gpg ?" "" "true") ; then __pass="" ; _error "PASSPHRASE: cancelled" ; _func_end "1" ; return "1" ; fi
+    if ! _gpg_decrypt "$HOME/.authinfo.gpg" "$__tmp" "$__pass" ; then
+        __pass="" ; rm -f "$__tmp"
+        _error "AUTHINFO: cannot decrypt the github.com credential file" ; _func_end "1" ; return "1"
+    fi
+    __pass=""
+    __entry=$(awk '$1 == "machine" && $2 == "github.com" && $3 == "login" && $5 == "password" { print $4, $6 ; exit }' "$__tmp")
+    rm -f "$__tmp"
+    if ! _exist "$__entry" ; then _error "AUTHINFO: no machine github.com login password entry" ; _func_end "1" ; return "1" ; fi
+    read -r MY_MENU_USER MY_MENU_TOKEN <<< "$__entry"
+    __entry=""
+    if ! _exist "$MY_MENU_TOKEN" ; then MY_MENU_USER="" ; _error "AUTHINFO: the machine github.com entry has no password" ; _func_end "1" ; return "1" ; fi
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_git_repos ()
+# description: Prints the name of every git work tree under `$MY_GIT_DIR`, sorted.
+# example: `_my_menu_git_repos` — the repositories Pull all and Push all walk through
+# return: `0` — the repository names were printed, one per line
+_my_menu_git_repos () {
+    _func_start ""
+
+    local __result=""
+    local __dir=""
+    local __name=""
+
+    for __dir in "$MY_GIT_DIR"/*/ ; do
+        if _git_is_work_tree "${__dir%/}" > /dev/null 2>&1 ; then
+            __name="${__dir%/}"
+            __result="${__result}${__name##*/}"$'\n'
+        fi
+    done
+
+    __result=$(printf '%s' "$__result" | sort)
+
+    echo "$__result"
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_git_pull_all ()
+# description: Pulls every repository under `$MY_GIT_DIR` with the github.com credential, goes on when one fails, and reports the counts in a box.
+# example: `_my_menu_git_pull_all` — the Pull all entry of the git menu
+# return: `0` — every repository was pulled
+# return: `1` — the credential could not be read, or at least one repository failed
+_my_menu_git_pull_all () {
+    _func_start ""
+
+    local __repos=""
+    local __repo=""
+    local __ok=0
+    local __failed=0
+    local __failures=""
+
+    if ! _my_menu_credentials ; then _error "CREDENTIALS: no github.com credential" ; _func_end "1" ; return "1" ; fi
+
+    __repos=$(_my_menu_git_repos)
+    while IFS= read -r __repo ; do
+        if ! _exist "$__repo" ; then continue ; fi
+        if _git_pull "$__repo" "$MY_MENU_USER" "$MY_MENU_TOKEN" "$MY_GIT_DIR/$__repo" ; then
+            __ok=$((__ok + 1))
+        else
+            __failed=$((__failed + 1))
+            __failures="${__failures}${__repo}"$'\n'
+        fi
+    done <<< "$__repos"
+    MY_MENU_USER="" ; MY_MENU_TOKEN=""
+
+    if [ "$__failed" -gt 0 ] ; then
+        _tui_message "Pull all" "$__ok pulled, $__failed failed:"$'\n'"$__failures"
+        _error "PULL: $__failed repositories failed" ; _func_end "1" ; return "1"
+    fi
+
+    _tui_message "Pull all" "$__ok repositories pulled"
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_git_push_all ()
+# description: Pushes the current branch of every repository that is ahead of its upstream, with the github.com token in the environment and never forced, and reports the counts in a box.
+# example: `_my_menu_git_push_all` — the Push all entry of the git menu
+# return: `0` — every repository was pushed or already up to date
+# return: `1` — the credential could not be read, or at least one repository failed
+_my_menu_git_push_all () {
+    _func_start ""
+
+    local __repos=""
+    local __repo=""
+    local __dir=""
+    local __ahead=""
+    local __token=""
+    local __ok=0
+    local __uptodate=0
+    local __failed=0
+    local __failures=""
+
+    if ! _my_menu_credentials ; then _error "CREDENTIALS: no github.com credential" ; _func_end "1" ; return "1" ; fi
+    __token="$MY_MENU_TOKEN"
+
+    __repos=$(_my_menu_git_repos)
+    while IFS= read -r __repo ; do
+        if ! _exist "$__repo" ; then continue ; fi
+        __dir="$MY_GIT_DIR/$__repo"
+        if ! __ahead=$(_git_commits_ahead "$__dir") ; then
+            __failed=$((__failed + 1))
+            __failures="${__failures}${__repo}"$'\n'
+            continue
+        fi
+        if [ "$__ahead" = "0" ] ; then __uptodate=$((__uptodate + 1)) ; continue ; fi
+        if GIT_TERMINAL_PROMPT=0 __TOKEN="$__token" git -C "$__dir" -c credential.helper= -c credential.helper="!f() { echo username=x-access-token; echo password=\$__TOKEN; }; f" push ; then
+            __ok=$((__ok + 1))
+        else
+            __failed=$((__failed + 1))
+            __failures="${__failures}${__repo}"$'\n'
+        fi
+    done <<< "$__repos"
+    __token="" ; MY_MENU_USER="" ; MY_MENU_TOKEN=""
+
+    if [ "$__failed" -gt 0 ] ; then
+        _tui_message "Push all" "$__ok pushed, $__uptodate up to date, $__failed failed:"$'\n'"$__failures"
+        _error "PUSH: $__failed repositories failed" ; _func_end "1" ; return "1"
+    fi
+
+    _tui_message "Push all" "$__ok pushed, $__uptodate up to date"
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_git ()
+# description: Draws the git menu until the user goes back, pulling every repository or pushing every one of them.
+# example: `_my_menu_git` — the git entry of the main menu
+# return: `0` — the user went back to the main menu
+_my_menu_git () {
+    _func_start ""
+
+    local __choice=""
+    local __entries=()
+
+    __entries=("PULL" "Pull all" "PUSH" "Push all" "BACK" "back to the main menu")
+
+    while true ; do
+        if ! __choice=$(_tui_menu "Git" "Choose an action:" 12 78 3 "${__entries[@]}") ; then break ; fi
+        case "$__choice" in
+            PULL ) _my_menu_git_pull_all ;;
+            PUSH ) _my_menu_git_push_all ;;
+            BACK ) break ;;
+        esac
+    done
+
+    _func_end "0" ; return "0"
+}
+
+# call: _my_menu_main ()
+# description: Draws the main menu until the user quits, opening the Ansible playbooks menu or the git menu.
+# example: `_my_menu_main` — the entry point of a direct run
+# return: `0` — the user quit the menu
+_my_menu_main () {
+    _func_start ""
+
+    local __choice=""
+    local __entries=()
+
+    __entries=("PLAYBOOKS" "Ansible playbooks" "GIT" "git" "QUIT" "leave the menu")
+
+    while true ; do
+        if ! __choice=$(_tui_menu "My Menu" "Choose a menu:" 12 78 3 "${__entries[@]}") ; then break ; fi
+        case "$__choice" in
+            PLAYBOOKS ) _my_menu_playbooks ;;
+            GIT ) _my_menu_git ;;
+            QUIT ) break ;;
         esac
     done
 
