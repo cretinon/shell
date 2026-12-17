@@ -3518,6 +3518,7 @@ _tui_message () {
 _tui_failure_box () {
     _func_start "$@"
 
+    local __lc_all="${LC_ALL-}"
     local LC_ALL=C
     local __title="$1"
     local __command="$2"
@@ -3560,7 +3561,7 @@ _tui_failure_box () {
     if [ "$__height" -gt "$(( __rows - 2 ))" ] ; then __height=$(( __rows - 2 )) ; fi
     if [ "$__height" -lt 10 ] ; then __height=10 ; fi
 
-    _tui_textbox "$__title" "$__detail" "$__height"
+    LC_ALL="$__lc_all" _tui_textbox "$__title" "$__detail" "$__height"
     rm -f "$__detail"
 
     _func_end "0" ; return "0"
@@ -3575,6 +3576,7 @@ _tui_failure_box () {
 _tui_gauge () {
     _func_start "$@"
 
+    local __lc_all="${LC_ALL-}"
     local LC_ALL=C
     local __title="$1"
     local __text="$2"
@@ -3585,7 +3587,7 @@ _tui_gauge () {
     if ! _exist "$__text" ; then _error "TEXT: empty" ; _func_end "$ERROR_ARGV" ; return $ERROR_ARGV ; fi
 
     if _tui_can_display ; then
-        _tui_whiptail --title "$__title" --gauge "$__text" 10 78 0
+        LC_ALL="$__lc_all" _tui_whiptail --title "$__title" --gauge "$__text" 10 78 0
         __return=$?
         if [ "$__return" -ne 0 ] ; then _warning "CANCEL: the user closed '$__title'" ; _func_end "$__return" ; return "$__return" ; fi
     else
