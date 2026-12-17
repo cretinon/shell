@@ -11,7 +11,8 @@
 # inventory (`MY_MENU_INVENTORY`, `$MY_GIT_DIR/ansible_hosts` by default) and is drawn in a gauge;
 # a failure never stops the run, the failed plays are counted and reported once at the end.
 # The git screen offers Pull all and Push all: both ask the masked passphrase of ~/.authinfo.gpg,
-# decrypt it through `_gpg_decrypt` for the `machine github.com` credential, and report the counts.
+# decrypt it through `_gpg_decrypt` for the `machine github.com` credential, draw the run in a gauge,
+# and report the counts or the git output of each failed repository in a box.
 #
 # Sourcing this file (`. ./code/my_menu.sh`) only defines its functions: the menu is drawn by a
 # direct run.
@@ -310,91 +311,176 @@ _my_menu_git_repos () {
 }
 
 # call: _my_menu_git_pull_all ()
-# description: Pulls every repository under `$MY_GIT_DIR` with the github.com credential, goes on when one fails, and reports the counts in a box.
+# description: Pulls every repository under `$MY_GIT_DIR` with the github.com credential, drawn in a gauge with one frame per repository and going on when one fails.
+# description: Every git output stays in a temporary file: the failed repositories are shown in a textbox, the counts in a message box otherwise.
 # example: `_my_menu_git_pull_all` — the Pull all entry of the git menu
 # return: `0` — every repository was pulled
-# return: `1` — the credential could not be read, or at least one repository failed
+# return: `1` — the credential could not be read, at least one repository failed, or the run stopped before the end
 _my_menu_git_pull_all () {
     _func_start ""
 
-    local __repos=""
+    local __repos=()
     local __repo=""
+    local __index=0
+    local __percent=0
+    local __total=0
     local __ok=0
     local __failed=0
-    local __failures=""
+    local __text=""
+    local __report=""
+    local __output=""
+    local __counts=""
+    local __status=()
+    local __return=0
+    local __gauge=0
 
     if ! _my_menu_credentials ; then _error "CREDENTIALS: no github.com credential" ; _func_end "1" ; return "1" ; fi
 
-    __repos=$(_my_menu_git_repos)
     while IFS= read -r __repo ; do
         if ! _exist "$__repo" ; then continue ; fi
-        if _git_pull "$__repo" "$MY_MENU_USER" "$MY_MENU_TOKEN" "$MY_GIT_DIR/$__repo" ; then
-            __ok=$((__ok + 1))
-        else
-            __failed=$((__failed + 1))
-            __failures="${__failures}${__repo}"$'\n'
-        fi
-    done <<< "$__repos"
+        __repos+=("$__repo")
+    done <<< "$(_my_menu_git_repos)"
+    __total=${#__repos[@]}
+
+    if ! __report=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; _func_end "1" ; return "1" ; fi
+    if ! __output=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; rm -f "$__report" ; _func_end "1" ; return "1" ; fi
+    if ! __counts=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; rm -f "$__report" "$__output" ; _func_end "1" ; return "1" ; fi
+    chmod 600 "$__report" "$__output" "$__counts"
+
+    (
+        unset GIT_CURL_VERBOSE GIT_TRACE GIT_TRACE_CURL GIT_TRACE_PACKET
+        for __repo in "${__repos[@]}" ; do
+            __index=$((__index + 1))
+            __percent=$((__index * 100 / __total))
+            printf 'XXX\n%s\n%s\nXXX\n' "$__percent" "$__repo ($__index/$__total)"
+            if _git_pull "$__repo" "$MY_MENU_USER" "$MY_MENU_TOKEN" "$MY_GIT_DIR/$__repo" > "$__output" 2>&1 ; then
+                __ok=$((__ok + 1))
+            else
+                __failed=$((__failed + 1))
+                printf '== %s ==\n' "$__repo" >> "$__report"
+                __text=$(< "$__output")
+                printf '%s\n' "${__text//"$MY_MENU_TOKEN"/<redacted>}" >> "$__report"
+            fi
+        done
+        printf '%s %s\n' "$__ok" "$__failed" > "$__counts"
+        printf 'XXX\n100\nDone\nXXX\n'
+        if [ "$__failed" -gt 0 ] ; then exit 1 ; fi
+        exit 0
+    ) | _tui_gauge "git pull" "Pulling every repository ..."
+    __status=("${PIPESTATUS[@]}")
+    __return="${__status[0]}"
+    __gauge="${__status[1]:-0}"
     MY_MENU_USER="" ; MY_MENU_TOKEN=""
 
-    if [ "$__failed" -gt 0 ] ; then
-        _tui_message "Pull all" "$__ok pulled, $__failed failed:"$'\n'"$__failures"
-        _error "PULL: $__failed repositories failed" ; _func_end "1" ; return "1"
-    fi
+    if ! read -r __ok __failed < "$__counts" ; then __ok=0 ; __failed=0 ; fi
+
+    if [ -s "$__report" ] ; then _tui_textbox "git pull - failures" "$__report" ; fi
+    rm -f "$__report" "$__output" "$__counts"
+
+    if [ "$__gauge" -ne 0 ] ; then _error "PULL: the gauge returned $__gauge, the run stopped before the end" ; _func_end "1" ; return "1" ; fi
+    if [ "$__failed" -gt 0 ] ; then _error "PULL: $__failed repositories failed" ; _func_end "1" ; return "1" ; fi
+    if [ "$__return" -ne 0 ] ; then _error "PULL: the loop returned $__return before the end of the run" ; _func_end "1" ; return "1" ; fi
 
     _tui_message "Pull all" "$__ok repositories pulled"
 
-    _func_end "0" ; return "0"
+    _func_end "$__return" ; return "$__return"
 }
 
 # call: _my_menu_git_push_all ()
-# description: Pushes the current branch of every repository that is ahead of its upstream, with the github.com token in the environment and never forced, and reports the counts in a box.
+# description: Pushes the current branch of every repository ahead of its upstream, with the github.com token in the environment and never forced, drawn in a gauge with one frame per repository.
+# description: Every git output stays in a temporary file: the failed repositories are shown in a textbox, the counts in a message box otherwise.
 # example: `_my_menu_git_push_all` — the Push all entry of the git menu
 # return: `0` — every repository was pushed or already up to date
-# return: `1` — the credential could not be read, or at least one repository failed
+# return: `1` — the credential could not be read, at least one repository failed, or the run stopped before the end
 _my_menu_git_push_all () {
     _func_start ""
 
-    local __repos=""
+    local __repos=()
     local __repo=""
     local __dir=""
     local __ahead=""
     local __token=""
+    local __label=""
+    local __text=""
+    local __index=0
+    local __percent=0
+    local __total=0
     local __ok=0
     local __uptodate=0
     local __failed=0
-    local __failures=""
+    local __report=""
+    local __output=""
+    local __counts=""
+    local __status=()
+    local __return=0
+    local __gauge=0
 
     if ! _my_menu_credentials ; then _error "CREDENTIALS: no github.com credential" ; _func_end "1" ; return "1" ; fi
     __token="$MY_MENU_TOKEN"
 
-    __repos=$(_my_menu_git_repos)
     while IFS= read -r __repo ; do
         if ! _exist "$__repo" ; then continue ; fi
-        __dir="$MY_GIT_DIR/$__repo"
-        if ! __ahead=$(_git_commits_ahead "$__dir") ; then
-            __failed=$((__failed + 1))
-            __failures="${__failures}${__repo}"$'\n'
-            continue
-        fi
-        if [ "$__ahead" = "0" ] ; then __uptodate=$((__uptodate + 1)) ; continue ; fi
-        if GIT_TERMINAL_PROMPT=0 __TOKEN="$__token" git -C "$__dir" -c credential.helper= -c credential.helper="!f() { echo username=x-access-token; echo password=\$__TOKEN; }; f" push ; then
-            __ok=$((__ok + 1))
-        else
-            __failed=$((__failed + 1))
-            __failures="${__failures}${__repo}"$'\n'
-        fi
-    done <<< "$__repos"
+        __repos+=("$__repo")
+    done <<< "$(_my_menu_git_repos)"
+    __total=${#__repos[@]}
+
+    if ! __report=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; _func_end "1" ; return "1" ; fi
+    if ! __output=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; rm -f "$__report" ; _func_end "1" ; return "1" ; fi
+    if ! __counts=$(_tmp_file) ; then _error "TMP: cannot create a temporary file" ; rm -f "$__report" "$__output" ; _func_end "1" ; return "1" ; fi
+    chmod 600 "$__report" "$__output" "$__counts"
+
+    (
+        unset GIT_CURL_VERBOSE GIT_TRACE GIT_TRACE_CURL GIT_TRACE_PACKET
+        for __repo in "${__repos[@]}" ; do
+            __index=$((__index + 1))
+            __percent=$((__index * 100 / __total))
+            __dir="$MY_GIT_DIR/$__repo"
+            __label="$__repo ($__index/$__total)"
+            if ! __ahead=$(_git_commits_ahead "$__dir" 2> "$__output") ; then
+                printf 'XXX\n%s\n%s\nXXX\n' "$__percent" "$__label"
+                __failed=$((__failed + 1))
+                printf '== %s ==\n' "$__repo" >> "$__report"
+                __text=$(< "$__output")
+                printf '%s\n' "${__text//"$__token"/<redacted>}" >> "$__report"
+                continue
+            fi
+            if [ "$__ahead" = "0" ] ; then
+                __uptodate=$((__uptodate + 1))
+                printf 'XXX\n%s\n%s\nXXX\n' "$__percent" "$__label up to date"
+                continue
+            fi
+            printf 'XXX\n%s\n%s\nXXX\n' "$__percent" "$__label"
+            if GIT_TERMINAL_PROMPT=0 __TOKEN="$__token" git -C "$__dir" -c credential.helper= -c credential.helper="!f() { echo username=x-access-token; echo password=\$__TOKEN; }; f" push >> "$__output" 2>&1 ; then
+                __ok=$((__ok + 1))
+            else
+                __failed=$((__failed + 1))
+                printf '== %s ==\n' "$__repo" >> "$__report"
+                __text=$(< "$__output")
+                printf '%s\n' "${__text//"$__token"/<redacted>}" >> "$__report"
+            fi
+        done
+        printf '%s %s %s\n' "$__ok" "$__uptodate" "$__failed" > "$__counts"
+        printf 'XXX\n100\nDone\nXXX\n'
+        if [ "$__failed" -gt 0 ] ; then exit 1 ; fi
+        exit 0
+    ) | _tui_gauge "git push" "Pushing every repository ..."
+    __status=("${PIPESTATUS[@]}")
+    __return="${__status[0]}"
+    __gauge="${__status[1]:-0}"
     __token="" ; MY_MENU_USER="" ; MY_MENU_TOKEN=""
 
-    if [ "$__failed" -gt 0 ] ; then
-        _tui_message "Push all" "$__ok pushed, $__uptodate up to date, $__failed failed:"$'\n'"$__failures"
-        _error "PUSH: $__failed repositories failed" ; _func_end "1" ; return "1"
-    fi
+    if ! read -r __ok __uptodate __failed < "$__counts" ; then __ok=0 ; __uptodate=0 ; __failed=0 ; fi
+
+    if [ -s "$__report" ] ; then _tui_textbox "git push - failures" "$__report" ; fi
+    rm -f "$__report" "$__output" "$__counts"
+
+    if [ "$__gauge" -ne 0 ] ; then _error "PUSH: the gauge returned $__gauge, the run stopped before the end" ; _func_end "1" ; return "1" ; fi
+    if [ "$__failed" -gt 0 ] ; then _error "PUSH: $__failed repositories failed" ; _func_end "1" ; return "1" ; fi
+    if [ "$__return" -ne 0 ] ; then _error "PUSH: the loop returned $__return before the end of the run" ; _func_end "1" ; return "1" ; fi
 
     _tui_message "Push all" "$__ok pushed, $__uptodate up to date"
 
-    _func_end "0" ; return "0"
+    _func_end "$__return" ; return "$__return"
 }
 
 # call: _my_menu_git ()
