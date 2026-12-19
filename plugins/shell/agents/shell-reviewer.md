@@ -19,6 +19,7 @@ disabledTools:
   - victoria_metrics
   - graphify
   - skillspector
+  - pihole
 ---
 
 # shell reviewer
